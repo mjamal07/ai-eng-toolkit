@@ -152,7 +152,9 @@ describe("install (core)", () => {
       result.added.filter((f) => !f.startsWith(AGENTS_ENTRY_PREFIX)),
     ).toEqual(expect.arrayContaining(CORE_FILES));
     expect(result.added).toHaveLength(CORE_FILES.length + 1);
-    expect(result.skipped).toEqual([]);
+    expect(result.upToDate).toEqual([]);
+    expect(result.differs).toEqual([]);
+    expect(result.keptOwn).toEqual([]);
   });
 
   it("writes an AGENTS.md template when missing", () => {
@@ -184,37 +186,74 @@ describe("install (core)", () => {
       "my own rule",
     );
     expect(readTargetFile("AGENTS.md")).toBe("my own agents file");
-    expect(result.skipped).toEqual(
-      expect.arrayContaining([
-        ".cursor/rules/coding-standards.mdc",
-        "AGENTS.md",
-      ]),
-    );
+    expect(result.differs).toContain(".cursor/rules/coding-standards.mdc");
+    expect(result.keptOwn).toEqual(["AGENTS.md"]);
+    expect(result.differs).not.toContain("AGENTS.md");
+    expect(result.upToDate).not.toContain("AGENTS.md");
     expect(result.added).not.toContain(".cursor/rules/coding-standards.mdc");
     expect(result.added.some((f) => f.startsWith(AGENTS_ENTRY_PREFIX))).toBe(
       false,
     );
   });
 
-  it("adds nothing and skips everything when run twice", () => {
-    const first = install({ target: tmp });
+  it("reports everything as up to date, with no file warnings, on a second run", () => {
+    install({ target: tmp });
     const second = install({ target: tmp });
 
     expect(second.added).toEqual([]);
-    expect(second.skipped).toHaveLength(first.added.length);
-    expect(second.skipped).toEqual(
-      expect.arrayContaining([...CORE_FILES, "AGENTS.md"]),
-    );
+    expect(second.upToDate.sort()).toEqual([...CORE_FILES].sort());
+    expect(second.differs).toEqual([]);
+    expect(second.keptOwn).toEqual(["AGENTS.md"]);
+    expect(
+      hasWarning(second.warnings, /NOT wired up|NOT registered|differs/),
+    ).toBe(false);
   });
 
-  it("skips an existing .cursor/hooks.json and warns the hooks are NOT wired up", () => {
+  it("lists a modified .cursor/hooks.json as differing and warns the hooks are NOT wired up", () => {
     writeTargetFile(".cursor/hooks.json", '{"version":1}');
 
     const result = install({ target: tmp });
 
     expect(readTargetFile(".cursor/hooks.json")).toBe('{"version":1}');
-    expect(result.skipped).toContain(".cursor/hooks.json");
+    expect(result.differs).toEqual([".cursor/hooks.json"]);
+    expect(result.upToDate).not.toContain(".cursor/hooks.json");
     expect(hasWarning(result.warnings, /NOT wired up/)).toBe(true);
+  });
+
+  it("does not warn about an identical .cursor/hooks.json", () => {
+    writeTargetFile(
+      ".cursor/hooks.json",
+      readFileSync(join(TOOLKIT_ROOT, ".cursor/hooks.json"), "utf8"),
+    );
+
+    const result = install({ target: tmp });
+
+    expect(result.upToDate).toContain(".cursor/hooks.json");
+    expect(result.differs).toEqual([]);
+    expect(hasWarning(result.warnings, /NOT wired up/)).toBe(false);
+  });
+
+  it("lists a modified hook script as differing, keeps it and does not warn", () => {
+    const script = ".cursor/hooks/block-dangerous.mjs";
+    writeTargetFile(script, "// my own hook");
+
+    const result = install({ target: tmp });
+
+    expect(readTargetFile(script)).toBe("// my own hook");
+    expect(result.differs).toEqual([script]);
+    expect(result.upToDate).not.toContain(script);
+    expect(hasWarning(result.warnings, /NOT wired up|NOT registered/)).toBe(
+      false,
+    );
+  });
+
+  it("never compares AGENTS.md, even when it matches the template", () => {
+    install({ target: tmp });
+    const second = install({ target: tmp });
+
+    expect(second.keptOwn).toEqual(["AGENTS.md"]);
+    expect(second.upToDate).not.toContain("AGENTS.md");
+    expect(second.differs).not.toContain("AGENTS.md");
   });
 
   it("throws when the target folder does not exist", () => {
@@ -262,14 +301,26 @@ describe("install --with-mcp", () => {
     expect(existsSync(join(tmp, ".cursor/mcp.json"))).toBe(false);
   });
 
-  it("skips an existing .cursor/mcp.json and warns it is NOT registered", () => {
+  it("lists a modified .cursor/mcp.json as differing and warns it is NOT registered", () => {
     writeTargetFile(".cursor/mcp.json", "{}");
 
     const result = install({ target: tmp, withMcp: true });
 
     expect(readTargetFile(".cursor/mcp.json")).toBe("{}");
-    expect(result.skipped).toContain(".cursor/mcp.json");
+    expect(result.differs).toContain(".cursor/mcp.json");
     expect(hasWarning(result.warnings, /NOT registered/)).toBe(true);
+  });
+
+  it("does not warn about an identical .cursor/mcp.json", () => {
+    writeTargetFile(
+      ".cursor/mcp.json",
+      readFileSync(join(TOOLKIT_ROOT, ".cursor/mcp.json"), "utf8"),
+    );
+
+    const result = install({ target: tmp, withMcp: true });
+
+    expect(result.upToDate).toContain(".cursor/mcp.json");
+    expect(hasWarning(result.warnings, /NOT registered/)).toBe(false);
   });
 
   it('warns when package.json has no "type": "module"', () => {

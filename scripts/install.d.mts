@@ -16,7 +16,9 @@ export interface InstallOptions {
 export interface InstallResult {
   target: string;
   added: string[];
-  skipped: string[];
+  upToDate: string[];
+  differs: string[];
+  keptOwn: string[];
   warnings: string[];
   withMcp: boolean;
   dryRun: boolean;
@@ -24,7 +26,7 @@ export interface InstallResult {
 
 export interface CheckTargetOptions {
   withMcp?: boolean;
-  skipped?: string[];
+  differs?: string[];
 }
 
 export function parseArgs(argv: string[]): ParsedArgs;

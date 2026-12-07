@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Installs ai-eng-toolkit into another project.
-// Never overwrites or deletes files: existing files are skipped and reported.
+// Never overwrites or deletes files: existing files are kept and reported as
+// either identical to the toolkit's (up to date) or different (kept yours).
 import {
   constants,
   copyFileSync,
@@ -104,7 +105,7 @@ function readPackageJson(targetAbs, warnings) {
   }
 }
 
-export function checkTarget(targetAbs, { withMcp = false, skipped = [] } = {}) {
+export function checkTarget(targetAbs, { withMcp = false, differs = [] } = {}) {
   const warnings = [];
 
   if (!existsSync(join(targetAbs, ".git"))) {
@@ -146,14 +147,14 @@ export function checkTarget(targetAbs, { withMcp = false, skipped = [] } = {}) {
     );
   }
 
-  if (skipped.includes(".cursor/hooks.json")) {
+  if (differs.includes(".cursor/hooks.json")) {
     warnings.push(
-      "Your project already has .cursor/hooks.json, so the toolkit's hooks are NOT wired up. Merge its entries in by hand.",
+      "Your .cursor/hooks.json differs from the toolkit's, so the toolkit's hooks are NOT wired up. Merge its entries in by hand.",
     );
   }
-  if (skipped.includes(".cursor/mcp.json")) {
+  if (differs.includes(".cursor/mcp.json")) {
     warnings.push(
-      "Your project already has .cursor/mcp.json, so the tasks server is NOT registered. Merge its entry in by hand.",
+      "Your .cursor/mcp.json differs from the toolkit's, so the tasks server is NOT registered. Merge its entry in by hand.",
     );
   }
   return warnings;
@@ -177,11 +178,17 @@ export function install({ target, withMcp = false, dryRun = false }) {
     .filter((file) => !TEST_FILE.test(file));
 
   const added = [];
-  const skipped = [];
+  const upToDate = [];
+  const differs = [];
+  const keptOwn = [];
   for (const rel of files) {
     const dest = join(targetAbs, rel);
     if (existsSync(dest)) {
-      skipped.push(rel);
+      // Read-only comparison: the existing file is never written to.
+      const same = readFileSync(dest).equals(
+        readFileSync(join(TOOLKIT_ROOT, rel)),
+      );
+      (same ? upToDate : differs).push(rel);
       continue;
     }
     if (!dryRun) {
@@ -194,14 +201,24 @@ export function install({ target, withMcp = false, dryRun = false }) {
 
   const agentsPath = join(targetAbs, "AGENTS.md");
   if (existsSync(agentsPath)) {
-    skipped.push("AGENTS.md");
+    // Always the project's own file: never compared with the template.
+    keptOwn.push("AGENTS.md");
   } else {
     if (!dryRun) writeFileSync(agentsPath, AGENTS_TEMPLATE, { flag: "wx" });
     added.push("AGENTS.md (template: fill in the TODOs)");
   }
 
-  const warnings = checkTarget(targetAbs, { withMcp, skipped });
-  return { target: targetAbs, added, skipped, warnings, withMcp, dryRun };
+  const warnings = checkTarget(targetAbs, { withMcp, differs });
+  return {
+    target: targetAbs,
+    added,
+    upToDate,
+    differs,
+    keptOwn,
+    warnings,
+    withMcp,
+    dryRun,
+  };
 }
 
 function printSummary(result) {
@@ -211,9 +228,24 @@ function printSummary(result) {
     `Added (${result.added.length}):`,
     ...result.added.map((file) => `  + ${file}`),
     "",
-    `Skipped, already there (${result.skipped.length}):`,
-    ...(result.skipped.length
-      ? result.skipped.map((file) => `  = ${file}`)
+    `Already up to date (${result.upToDate.length}):`,
+    ...(result.upToDate.length
+      ? result.upToDate.map((file) => `  = ${file}`)
+      : ["  (none)"]),
+    "",
+    `Kept yours (${result.keptOwn.length}):`,
+    ...(result.keptOwn.length
+      ? result.keptOwn.map(
+          (file) => `  = ${file} (your own file, not compared)`,
+        )
+      : ["  (none)"]),
+    "",
+    `Kept yours, differs from the toolkit (${result.differs.length}):`,
+    ...(result.differs.length
+      ? result.differs.map(
+          (file) =>
+            `  ~ ${file}: compare with ai-eng-toolkit/${file} to update`,
+        )
       : ["  (none)"]),
     "",
     `Warnings (${result.warnings.length}):`,
