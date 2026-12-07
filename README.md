@@ -13,6 +13,8 @@ A reusable AI engineering toolkit for Cursor. It bundles project rules, commands
 | Skill      | `.agents/skills/code-review/` | Code-review skill, used by `/review`                                                                                          |
 | Hooks      | `.cursor/hooks/`              | `block-dangerous`, `format-and-lint`, `typecheck-and-test`, `confirm-writes`                                                  |
 | MCP server | `mcp-server/src/`             | `tasks` server that wraps JSONPlaceholder (`list_users`, `get_user`, `list_todos`, `get_todo`, plus write tools when enabled) |
+| Installer  | `scripts/install.mjs`         | Copies the kit into another project; never overwrites files (see [section 5](#5-use-it-in-your-own-project))                  |
+| Docs       | `docs/HARNESS.md`             | What every piece does, MCP errors, CI and known limitations                                                                   |
 
 ## 3. Prerequisites
 
@@ -25,8 +27,10 @@ A reusable AI engineering toolkit for Cursor. It bundles project rules, commands
 
 To work on the toolkit itself, clone it and install dependencies before you open the folder in Cursor. To use the kit in another project, see [Use it in your own project](#5-use-it-in-your-own-project).
 
+(TODO: approved company repo pending)
+
 ```bash
-git clone <repo-url> (TODO: approved company repo pending)
+git clone <repo-url>
 cd ai-eng-toolkit
 npm ci
 ```
@@ -47,10 +51,10 @@ Install the kit into another project with the install script:
 node <path-to>/ai-eng-toolkit/scripts/install.mjs <your-project> [--with-mcp] [--dry-run]
 ```
 
-- `--with-mcp` also copies the `tasks` MCP server and `.cursor/mcp.json`.
+- `--with-mcp` also copies the `tasks` MCP server and `.cursor/mcp.json`. Your project then needs `"type": "module"` in `package.json` and a `tsconfig.json` that typechecks `mcp-server/src` (Node types, i.e. `@types/node` and `"types": ["node"]`, and a module setting that allows top-level await, such as `nodenext`). The script warns about `"type": "module"` but does not check your `tsconfig.json`.
 - `--dry-run` shows what would happen without changing anything. Try it first.
 
-**Prerequisite:** make sure `npm run lint`, `npm run typecheck` and `npm test` already work in your project. The kit's hooks run them.
+**Prerequisite:** make sure `npm run lint`, `npm run typecheck` and `npm test` already work in your project. The kit's hooks run them. Also install Prettier and ESLint (`npm i -D prettier eslint`), because the format hook runs them after every agent edit.
 
 **What gets copied:**
 
@@ -69,6 +73,8 @@ Test files are not copied.
 - **Kept yours, differs from the toolkit**: your file is different, so it was kept. Compare it with the toolkit's version and merge by hand. If `.cursor/hooks.json` differs, the toolkit's hooks are not wired up until you merge its entries.
 
 Your own `AGENTS.md` is always kept and never compared.
+
+**Updating.** The script never updates files. Kit files you never changed (e.g. the hooks) can be copied over from the toolkit by hand; copy all of `.cursor/hooks/` including `lib/`. Merge by hand only the files you changed yourself.
 
 **Next steps:**
 
@@ -124,8 +130,6 @@ The tasks MCP server needs internet access to jsonplaceholder.typicode.com (test
 
 In Cursor's MCPs tab, make sure the tasks server is switched on. The green-dot check is in [Set up Cursor](#6-set-up-cursor).
 
-Hooks run with Node and npm; if a hook fails with 'command not found', Cursor can't see Node on its PATH. Start Cursor from a terminal or use the full path to node.
-
 ## 8. Use it
 
 Type these in the Cursor chat.
@@ -159,6 +163,7 @@ JSONPlaceholder simulates writes, so nothing is saved.
 
    ```bash
    npm run lint
+   npm run format:check
    npm run typecheck
    npm test
    ```
@@ -190,6 +195,8 @@ Hooks fail closed where it matters. If `block-dangerous.mjs` breaks or cannot re
 
 Details for every rule, command, hook and tool: [docs/HARNESS.md](docs/HARNESS.md).
 
+Every MCP error code and how failures and retries behave: [MCP errors and failure behaviour](docs/HARNESS.md#mcp-errors-and-failure-behaviour).
+
 ## 11. Troubleshooting
 
 **Hooks not running.** Fully restart Cursor after editing `.cursor/hooks.json`. Otherwise the change is ignored.
@@ -202,15 +209,25 @@ npm run mcp
 
 **Writes not asking for approval.** Check Run Mode. It must be Allowlist (see [Set up Cursor](#6-set-up-cursor)).
 
-- The format hook only runs on edits made by the agent. After editing by hand, run:
-  ```bash
-  npm run format
-  ```
-  CI runs `npm run format:check` on every PR.
+**Formatting is off after editing by hand.** The format hook only runs on edits made by the agent. After editing by hand, run:
+
+```bash
+npm run format
+```
+
+CI runs `npm run format:check` on every PR.
+
+**A hook fails with "command not found".** Hooks run with Node and npm, so Cursor can't see Node on its PATH. Start Cursor from a terminal or use the full path to node.
+
+**Checks didn't run when the agent finished.** The stop hook only runs after the agent edited files in that conversation.
 
 ## 12. Known limitations
 
 - The dangerous-command list can be worked around (e.g. `rm -r` is not blocked). The agent is told not to retry with another command.
 - JSONPlaceholder simulates writes: create, update and delete return realistic responses, but nothing is saved.
 - Hooks never log payloads, because they can contain the user's email and full commands.
-- On unreadable input, block-dangerous denies and confirm-writes asks.
+- Edits made through shell commands (e.g. `sed -i`, `echo > file`) skip the stop hook, so the checks may not run. CI is the backstop.
+- The format hook only covers edits made by the agent.
+- Run Mode can't be enforced by the repo. Every developer must set it to Allowlist.
+- CI has not run on a hosted repo yet.
+- The installer never updates files. To pick up a newer toolkit, copy the kit files by hand.
