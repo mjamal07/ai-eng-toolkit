@@ -1,0 +1,9 @@
+{
+    "mcpServers": {
+      "tasks": {
+        "command": "${workspaceFolder}/node_modules/.bin/tsx",
+        "args": ["${workspaceFolder}/mcp-server/src/index.ts"],
+        "env": { "ALLOW_WRITES": "false" }
+      }
+    }
+  }
