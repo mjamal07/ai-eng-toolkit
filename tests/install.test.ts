@@ -463,4 +463,48 @@ describe("CLI", () => {
     expect(result.status).toBe(0);
     expect(listFiles(tmp)).toEqual([]);
   });
+
+  it("prints the MCP install step when --with-mcp and a package is missing", () => {
+    writePackageJson({
+      ...HEALTHY_PACKAGE,
+      dependencies: {
+        "@modelcontextprotocol/sdk": "^1.0.0",
+        zod: "^4.0.0",
+      },
+    });
+
+    const result = runCli([tmp, "--with-mcp", "--dry-run"]);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      "  5. npm i @modelcontextprotocol/sdk zod && npm i -D tsx",
+    );
+    expect(result.stdout).toContain(
+      "  6. Check the MCPs tab shows 'tasks' with a green dot",
+    );
+  });
+
+  it("omits the MCP install step when --with-mcp and every package is already declared", () => {
+    writePackageJson({
+      ...HEALTHY_PACKAGE,
+      dependencies: {
+        "@modelcontextprotocol/sdk": "^1.0.0",
+        zod: "^4.0.0",
+      },
+      devDependencies: {
+        ...HEALTHY_PACKAGE.devDependencies,
+        tsx: "^4.0.0",
+      },
+    });
+
+    const result = runCli([tmp, "--with-mcp", "--dry-run"]);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).not.toContain(
+      "npm i @modelcontextprotocol/sdk zod && npm i -D tsx",
+    );
+    expect(result.stdout).toContain(
+      "  5. Check the MCPs tab shows 'tasks' with a green dot",
+    );
+  });
 });

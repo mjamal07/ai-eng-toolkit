@@ -28,6 +28,7 @@ const CORE = [
 const MCP = [".cursor/mcp.json", "mcp-server/src"];
 
 const REQUIRED_SCRIPTS = ["lint", "typecheck", "test"];
+const MCP_PACKAGES = ["@modelcontextprotocol/sdk", "zod", "tsx"];
 const TEST_FILE = /\.test\.[cm]?[jt]s$/;
 
 const HELP = `Usage: node scripts/install.mjs <target-folder> [--with-mcp] [--dry-run]
@@ -87,22 +88,41 @@ function listToolkitFiles(relPath) {
     .map((entry) => relative(TOOLKIT_ROOT, join(entry.parentPath, entry.name)));
 }
 
-function readPackageJson(targetAbs, warnings) {
+function readPackageFile(targetAbs) {
   const pkgPath = join(targetAbs, "package.json");
-  if (!existsSync(pkgPath)) {
+  if (!existsSync(pkgPath)) return { ok: false, reason: "missing" };
+  try {
+    return { ok: true, pkg: JSON.parse(readFileSync(pkgPath, "utf8")) };
+  } catch {
+    return { ok: false, reason: "invalid" };
+  }
+}
+
+function readPackageJson(targetAbs, warnings) {
+  const result = readPackageFile(targetAbs);
+  if (!result.ok && result.reason === "missing") {
     warnings.push(
       "No package.json: the stop hook runs `npm run typecheck`, `lint` and `test`, so add them.",
     );
     return undefined;
   }
-  try {
-    return JSON.parse(readFileSync(pkgPath, "utf8"));
-  } catch {
+  if (!result.ok) {
     warnings.push(
       "package.json is not valid JSON, so its scripts could not be checked.",
     );
     return undefined;
   }
+  return result.pkg;
+}
+
+function mcpPackagesAreMissing(targetAbs) {
+  const result = readPackageFile(targetAbs);
+  if (!result.ok || !result.pkg || typeof result.pkg !== "object") return true;
+  const installed = {
+    ...result.pkg.dependencies,
+    ...result.pkg.devDependencies,
+  };
+  return MCP_PACKAGES.some((name) => !installed[name]);
 }
 
 export function checkTarget(targetAbs, { withMcp = false, differs = [] } = {}) {
@@ -260,10 +280,12 @@ function printSummary(result) {
     "  4. Check the Hooks panel shows 4 hooks",
   ];
   if (result.withMcp) {
-    lines.push(
-      "  5. npm i @modelcontextprotocol/sdk zod && npm i -D tsx",
-      "  6. Check the MCPs tab shows 'tasks' with a green dot",
-    );
+    const mcpSteps = [];
+    if (mcpPackagesAreMissing(result.target)) {
+      mcpSteps.push("npm i @modelcontextprotocol/sdk zod && npm i -D tsx");
+    }
+    mcpSteps.push("Check the MCPs tab shows 'tasks' with a green dot");
+    lines.push(...mcpSteps.map((step, index) => `  ${index + 5}. ${step}`));
   }
   console.log(lines.join("\n"));
 }
