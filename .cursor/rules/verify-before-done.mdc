@@ -1,0 +1,54 @@
+---
+description: Darwin.CX TypeScript coding standards. Use when writing, changing or reviewing .ts files.
+globs: ["**/*.ts"]
+alwaysApply: false
+---
+
+# Coding standards
+
+## Files and naming
+- File names in kebab-case; tests sit beside the source as `name.test.ts`
+- Every source file starts with the Darwin.CX license header: copy it from a file in the same package
+- Functions and variables in camelCase, starting with a verb: create, calculate, parse, normalize, is, assert
+- Constants and error codes in UPPER_SNAKE_CASE (`MAX_RETRIES`, `INVALID_BATCH_SIZE`)
+- Types and classes in PascalCase, no `I` prefix on interfaces
+- Use snake_case only for fields that mirror an external API or stored data (e.g. `client_uuid`)
+
+## TypeScript
+- Code must pass strict mode, noUnusedLocals, noUnusedParameters and noImplicitReturns
+- Never use `any`: use `unknown` and narrow it with type guards
+- Use `readonly` and `as const` for data that must not change
+- ES modules only, never `module.exports`; follow the package's existing import-extension style
+
+## Errors
+- Custom errors extend Error, set `this.name`, and carry a stable `code` plus context fields (e.g. `field`)
+- Packages never throw HTTP errors; document which HTTP status a caller should map each error to
+- Expected outcomes return a result union discriminated on `outcome`, not an exception
+- Batch work returns per-item failures as data; throw only for config, auth or endpoint problems
+- Use `catch (err: unknown)` with type guards; never an empty catch
+- Don't wrap errors as `new Error("X failed: " + message)`; throw a typed error and keep the original as `cause`
+
+## Async and I/O
+- Use async/await, never .then() chains
+- Inject side effects as optional options (`httpPost`, `sleep`, `now`, `logger`) so they can be tested
+- Limit concurrency with a worker pool; never an unbounded Promise.all over a large list
+- Retries use exponential backoff with a cap and respect Retry-After
+- Every HTTP call has a timeout (e.g. `AbortSignal.timeout(30000)`)
+
+## Validation and security
+- Validate untrusted input with zod: `safeParse` at boundaries, `parse` where invalid data must throw
+- Validate config when the object is constructed, and fail fast with a coded error
+- Compare secrets with `crypto.timingSafeEqual`, never `===`
+- Read secrets from environment variables; never hardcode them
+
+## Logging
+- Accept an optional injected `logger`; fall back to console.error
+- `warn` = degraded but continuing, `error` = failed
+- Prefix messages with the component name, e.g. `[AtlasAdapter]`
+- Never log secrets, tokens, addresses or other customer data
+
+## Before you finish
+- Don't copy-paste logic: extract a shared helper instead
+- Run lint, typecheck and tests, and fix failures before saying the task is done
+
+- If other source files in the package start with a license header, copy it exactly into new files
