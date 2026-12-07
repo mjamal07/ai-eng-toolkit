@@ -172,7 +172,7 @@ export function createApiClient(options: ApiClientOptions) {
 
     updateTodo: (
       id: number,
-      changes: { title?: string; completed?: boolean },
+      changes: { title?: string | undefined; completed?: boolean | undefined },
     ): Promise<Todo> => {
       assertWritesAllowed();
       return request("PATCH", `/todos/${id}`, TodoSchema, changes);

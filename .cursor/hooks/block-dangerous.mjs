@@ -2,11 +2,7 @@ import { readFileSync } from "node:fs";
 
 const input = JSON.parse(readFileSync(0, "utf8"));
 const command = String(input.command ?? "");
-import { appendFileSync } from "node:fs";
-appendFileSync(
-  "/tmp/cursor-hooks.log",
-  `${new Date().toISOString()} ${command}\n`,
-);
+
 const DENY = [
   { pattern: /\brm\s+-\w*(rf|fr)\w*\b/i, reason: "recursive force delete" },
   {

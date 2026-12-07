@@ -3,8 +3,15 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { ApiClient, Logger } from "./api-client.js";
 import type { Config } from "./config.js";
 import { TasksApiError } from "./errors.js";
-import { getTodoShape, getUserShape, listTodosShape } from "./schemas.js";
-
+import {
+  createTodoShape,
+  deleteTodoShape,
+  getTodoShape,
+  getUserShape,
+  listTodosShape,
+  updateTodoShape,
+  UpdateTodoInput,
+} from "./schemas.js";
 export interface TasksServerOptions {
   client: ApiClient;
   config: Config;
@@ -86,6 +93,55 @@ export function createTasksServer({ client, config, logger }: TasksServerOptions
     },
     async ({ id }) => run(() => client.getTodo(id)),
   );
+
+    // Lock 1: write tools only exist when ALLOW_WRITES=true
+    if (config.allowWrites) {
+      server.registerTool(
+        "create_todo",
+        {
+          title: "Create todo",
+          description:
+            "WRITE. Creates a todo for a user. Note: JSONPlaceholder simulates writes, so nothing is saved.",
+          inputSchema: createTodoShape,
+          annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+        },
+        async (input) => run(() => client.createTodo(input)),
+      );
+  
+      server.registerTool(
+        "update_todo",
+        {
+          title: "Update todo",
+          description: "WRITE. Changes a todo's title and/or completed status. Give at least one.",
+          inputSchema: updateTodoShape,
+          annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+        },
+        async (input) =>
+          run(async () => {
+            const checked = UpdateTodoInput.safeParse(input);
+            if (!checked.success) {
+              throw new TasksApiError(
+                "INVALID_INPUT",
+                "Give at least one of title or completed to update",
+                { field: "title" },
+              );
+            }
+            const { id, ...changes } = checked.data;
+            return client.updateTodo(id, changes);
+          }),
+      );
+  
+      server.registerTool(
+        "delete_todo",
+        {
+          title: "Delete todo",
+          description: "DESTRUCTIVE. Deletes a todo. Requires confirm: true. Cannot be undone.",
+          inputSchema: deleteTodoShape,
+          annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+        },
+        async ({ id }) => run(() => client.deleteTodo(id)),
+      );
+    }
 
   log.warn(`[TasksMcpServer] write tools are ${config.allowWrites ? "ON" : "OFF"}`);
   return server;

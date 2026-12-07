@@ -10,3 +10,4 @@ description: Review a code change against the team checklist. Use when asked to 
 3. Report one table: severity (high / medium / low) | file:line | issue | suggested fix
 4. End with a one-line verdict: "Ready to merge" or "Needs changes"
 5. Never edit files during a review
+6. Does any claim of "it worked" rest on actual evidence (a test, an output, a log), not on assumption?

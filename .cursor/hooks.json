@@ -8,6 +8,7 @@
       }
     ],
     "afterFileEdit": [{ "command": "node .cursor/hooks/format-and-lint.mjs" }],
-    "stop": [{ "command": "node .cursor/hooks/typecheck-and-test.mjs" }]
+    "stop": [{ "command": "node .cursor/hooks/typecheck-and-test.mjs" }],
+    "beforeMCPExecution": [{ "command": "node .cursor/hooks/confirm-writes.mjs" }]
   }
 }
