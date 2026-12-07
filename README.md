@@ -16,24 +16,28 @@ A reusable AI engineering toolkit for Cursor. It bundles project rules, commands
 
 ## 3. Prerequisites
 
-- Node 22.12+ (see `.nvmrc`)
+- Node 22.12+ (see `.nvmrc`). Check with `node -v`.
 - npm 10+
-- Cursor 3.32.25 (tested; older versions untested)
+- Check your Cursor version under Cursor > About Cursor. Tested on 3.32.25; other versions may name settings differently.
 - Git: the `/review` and `/pr-description` commands compare against your default branch, so make sure it exists locally
 
-## 4. Install
+## 4. Clone and install
 
-To work on the toolkit itself, clone it and install dependencies (to use it in another project, see the next section):
+To work on the toolkit itself, clone it and install dependencies before you open the folder in Cursor. To use the kit in another project, see [Use it in your own project](#5-use-it-in-your-own-project).
 
 ```bash
-git clone https://github.com/jamalnabiashrafi/ai-eng-toolkit.git
+git clone <repo-url> (TODO: approved company repo pending)
 cd ai-eng-toolkit
 npm ci
 ```
 
+Run `npm ci` before opening the folder in Cursor. `.cursor/mcp.json` runs `node_modules/.bin/tsx`, so that binary has to exist first.
+
 `npm ci` matches CI. `npm install` also works.
 
 A normal clone sets origin/HEAD automatically. If /review asks which branch to compare against, run: `git remote set-head origin --auto`
+
+Then [set up Cursor](#6-set-up-cursor).
 
 ## 5. Use it in your own project
 
@@ -66,16 +70,27 @@ Test files are not copied.
 
 Your own `AGENTS.md` is always kept and never compared.
 
-**Next steps** (the script prints these too):
+**Next steps:**
 
 1. Make sure `npm run lint`, `npm run typecheck` and `npm test` already work in your project.
 2. Fill in the TODOs in `AGENTS.md`.
-3. Quit Cursor fully (Cmd + Q) and reopen the project, so the hooks load.
-4. Set Run Mode to Allowlist: Cursor Settings → Agents → Execution and Approvals → Run Mode.
-5. Check the Hooks panel shows 4 hooks.
-6. With `--with-mcp`: install the packages the script names (if any are missing), then check the MCPs tab shows `tasks` with a green dot.
+3. With `--with-mcp`: install the packages the script names (if any are missing).
+4. [Set up Cursor](#6-set-up-cursor). The install script also prints the restart, Run Mode, Hooks panel, and MCPs tab checks.
 
-## 6. Configure
+## 6. Set up Cursor
+
+Use these steps after [Clone and install](#4-clone-and-install). Use the same steps after [Use it in your own project](#5-use-it-in-your-own-project).
+
+1. Fully restart Cursor. Quit with Cmd + Q, then reopen the project so the hooks load.
+2. Set Run Mode to Allowlist: **Cursor Settings → Agents → Execution and Approvals → Run Mode → Allowlist**. Run Mode is a per-user setting. The repo can't enforce it, so every developer must set it.
+3. Check the Hooks panel shows 4 hooks.
+4. Check the MCPs tab shows `tasks` with a green dot. This applies in this repo, and in your own project when you installed with `--with-mcp`.
+5. Allowlist only the 4 read tools. Click **Add to allowlist** the first time each of `list_users`, `get_user`, `list_todos` and `get_todo` asks. Never allowlist `create_todo`, `update_todo` or `delete_todo`.
+
+- Auto-Review mode: an AI classifier may run write tools without asking.
+- Run Everything mode: nothing asks.
+
+## 7. Configure
 
 ### Environment variables (MCP server)
 
@@ -107,22 +122,11 @@ To turn writes on, change `ALLOW_WRITES` to `"true"` deliberately.
 
 The tasks MCP server needs internet access to jsonplaceholder.typicode.com (tests don't).
 
-In Cursor's MCPs tab, make sure the tasks server is switched on.
+In Cursor's MCPs tab, make sure the tasks server is switched on. The green-dot check is in [Set up Cursor](#6-set-up-cursor).
 
 Hooks run with Node and npm; if a hook fails with 'command not found', Cursor can't see Node on its PATH. Start Cursor from a terminal or use the full path to node.
 
-### Cursor Run Mode
-
-Run Mode is a per-user Cursor setting. The repo can't enforce it, so every developer must set it.
-
-Set the mode in **Cursor Settings → Agents → Execution and Approvals → Run Mode → Allowlist**.
-
-To allowlist only the read tools, click **Add to allowlist** the first time each of `list_users`, `get_user`, `list_todos` and `get_todo` asks. Never allowlist `create_todo`, `update_todo` or `delete_todo`.
-
-- Auto-Review mode: an AI classifier may run write tools without asking.
-- Run Everything mode: nothing asks.
-
-## 7. Use it
+## 8. Use it
 
 Type these in the Cursor chat.
 
@@ -149,7 +153,7 @@ Create a todo "write docs" for user 1.
 
 JSONPlaceholder simulates writes, so nothing is saved.
 
-## 8. Verify it works
+## 9. Verify it works
 
 1. Checks:
 
@@ -173,7 +177,7 @@ JSONPlaceholder simulates writes, so nothing is saved.
 
    Expected: the command is blocked with "Blocked: recursive force delete".
 
-## 9. Safety model
+## 10. Safety model
 
 Four locks on MCP writes:
 
@@ -186,7 +190,7 @@ Hooks fail closed where it matters. If `block-dangerous.mjs` breaks or cannot re
 
 Details for every rule, command, hook and tool: [docs/HARNESS.md](docs/HARNESS.md).
 
-## 10. Troubleshooting
+## 11. Troubleshooting
 
 **Hooks not running.** Fully restart Cursor after editing `.cursor/hooks.json`. Otherwise the change is ignored.
 
@@ -196,7 +200,7 @@ Details for every rule, command, hook and tool: [docs/HARNESS.md](docs/HARNESS.m
 npm run mcp
 ```
 
-**Writes not asking for approval.** Check Run Mode. It must be Allowlist (see Configure).
+**Writes not asking for approval.** Check Run Mode. It must be Allowlist (see [Set up Cursor](#6-set-up-cursor)).
 
 - The format hook only runs on edits made by the agent. After editing by hand, run:
   ```bash
@@ -204,7 +208,7 @@ npm run mcp
   ```
   CI runs `npm run format:check` on every PR.
 
-## 11. Known limitations
+## 12. Known limitations
 
 - The dangerous-command list can be worked around (e.g. `rm -r` is not blocked). The agent is told not to retry with another command.
 - JSONPlaceholder simulates writes: create, update and delete return realistic responses, but nothing is saved.

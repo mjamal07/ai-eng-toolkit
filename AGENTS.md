@@ -22,9 +22,12 @@ Reusable kit of Cursor rules, commands, a shared code-review skill, hooks, and a
 - `docs` — documentation
 - `.github/workflows` — CI workflows
 
-## Lint and tests
+## Commands
 
 ```bash
-npm run lint   # eslint .
-npm test       # vitest run --passWithNoTests
+npm run lint          # eslint .
+npm run typecheck     # tsc --noEmit
+npm test              # vitest run --passWithNoTests
+npm run format        # prettier --write .
+npm run format:check  # prettier --check .
 ```
