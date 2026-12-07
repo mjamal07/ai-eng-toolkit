@@ -19,6 +19,7 @@ export interface ApiClientOptions {
 const MAX_ATTEMPTS = 3;
 const BASE_BACKOFF_MS = 300;
 const MAX_BACKOFF_MS = 3000;
+const MAX_USERS = 50;
 
 type Method = "GET" | "POST" | "PATCH" | "DELETE";
 
@@ -44,6 +45,25 @@ export function createApiClient(options: ApiClientOptions) {
         "Write actions are turned off. Set ALLOW_WRITES=true to enable them.",
       );
     }
+  }
+
+  function isTimeoutError(err: unknown): boolean {
+    return (
+      err instanceof Error &&
+      (err.name === "TimeoutError" || err.name === "AbortError")
+    );
+  }
+
+  function timeoutError(
+    method: Method,
+    path: string,
+    cause: unknown,
+  ): TasksApiError {
+    return new TasksApiError(
+      "UPSTREAM_TIMEOUT",
+      `${method} ${path} timed out after ${config.timeoutMs} ms`,
+      { cause },
+    );
   }
 
   async function backoff(
@@ -84,14 +104,10 @@ export function createApiClient(options: ApiClientOptions) {
           await backoff(attempt, null);
           continue;
         }
-        const isTimeout =
-          err instanceof Error &&
-          (err.name === "TimeoutError" || err.name === "AbortError");
+        if (isTimeoutError(err)) throw timeoutError(method, path, err);
         throw new TasksApiError(
-          isTimeout ? "UPSTREAM_TIMEOUT" : "UPSTREAM_ERROR",
-          isTimeout
-            ? `${method} ${path} timed out after ${config.timeoutMs} ms`
-            : `${method} ${path} failed: network error`,
+          "UPSTREAM_ERROR",
+          `${method} ${path} failed: network error`,
           { cause: err },
         );
       }
@@ -120,6 +136,14 @@ export function createApiClient(options: ApiClientOptions) {
       try {
         json = await response.json();
       } catch (err: unknown) {
+        // The timeout also covers reading the body, so it can fire here
+        if (isTimeoutError(err)) {
+          if (canRetry && attempt < MAX_ATTEMPTS) {
+            await backoff(attempt, null);
+            continue;
+          }
+          throw timeoutError(method, path, err);
+        }
         throw new TasksApiError(
           "INVALID_RESPONSE",
           `${path} did not return JSON`,
@@ -139,13 +163,17 @@ export function createApiClient(options: ApiClientOptions) {
   }
 
   return {
-    listUsers: (): Promise<User[]> =>
-      request("GET", "/users", z.array(UserSchema)),
+    // Never return more than MAX_USERS, whatever the server sends
+    listUsers: async (): Promise<User[]> => {
+      const users = await request("GET", "/users", z.array(UserSchema));
+      return users.slice(0, MAX_USERS);
+    },
 
     getUser: (id: number): Promise<User> =>
       request("GET", `/users/${id}`, UserSchema),
 
-    listTodos: (filter: {
+    // Slices to `limit` because the server may ignore _limit
+    listTodos: async (filter: {
       userId?: number;
       completed?: boolean;
       limit: number;
@@ -155,7 +183,12 @@ export function createApiClient(options: ApiClientOptions) {
         params.set("userId", String(filter.userId));
       if (filter.completed !== undefined)
         params.set("completed", String(filter.completed));
-      return request("GET", `/todos?${params.toString()}`, z.array(TodoSchema));
+      const todos = await request(
+        "GET",
+        `/todos?${params.toString()}`,
+        z.array(TodoSchema),
+      );
+      return todos.slice(0, filter.limit);
     },
 
     getTodo: (id: number): Promise<Todo> =>

@@ -133,6 +133,41 @@ describe("loadConfig invalid values", () => {
     },
   );
 
+  it.each([
+    "http://api.example.com",
+    "ftp://api.example.com",
+    "ws://api.example.com",
+    "file:///etc/passwd",
+  ])("throws CONFIG_INVALID for the non-https base URL %j", (value) => {
+    const error = loadError({ TASKS_API_BASE_URL: value });
+    expect(error.code).toBe("CONFIG_INVALID");
+    expect(error.field).toBe("baseUrl");
+  });
+
+  it.each([
+    "https://user:secret@api.example.com",
+    "https://user@api.example.com",
+    "https://:secret@api.example.com",
+  ])("throws CONFIG_INVALID for a base URL with credentials %j", (value) => {
+    const error = loadError({ TASKS_API_BASE_URL: value });
+    expect(error.code).toBe("CONFIG_INVALID");
+    expect(error.field).toBe("baseUrl");
+  });
+
+  it("does not put the password of a rejected base URL in the error message", () => {
+    const error = loadError({
+      TASKS_API_BASE_URL: "https://user:hunter2@api.example.com",
+    });
+    expect(error.message).not.toContain("hunter2");
+  });
+
+  it("accepts an https base URL with a port and a path", () => {
+    expect(
+      loadConfig({ TASKS_API_BASE_URL: "https://api.example.com:8443/v1" })
+        .baseUrl,
+    ).toBe("https://api.example.com:8443/v1");
+  });
+
   it.each(["abc", "999", "30001", "1500.5", "-5", "NaN"])(
     "throws CONFIG_INVALID for the timeout %j",
     (value) => {

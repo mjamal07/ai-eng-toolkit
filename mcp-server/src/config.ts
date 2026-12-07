@@ -1,8 +1,22 @@
 import { z } from "zod";
 import { TasksApiError } from "./errors.js";
 
+/** True for an https: URL with no username or password in it. */
+function isSafeBaseUrl(value: string): boolean {
+  // An unparseable value fails here too; z.url() reports that issue itself
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return url.protocol === "https:" && !url.username && !url.password;
+}
+
 const ConfigSchema = z.object({
-  baseUrl: z.url().default("https://jsonplaceholder.typicode.com"),
+  baseUrl: z
+    .url()
+    .refine(isSafeBaseUrl, {
+      // The message never repeats the URL, because it could contain a password
+      error: "must be an https: URL without a username or password",
+    })
+    .default("https://jsonplaceholder.typicode.com"),
   timeoutMs: z.coerce.number().int().min(1000).max(30000).default(10000),
   allowWrites: z
     .enum(["true", "false"])

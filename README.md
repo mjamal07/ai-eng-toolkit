@@ -102,11 +102,19 @@ Use these steps after [Clone and install](#4-clone-and-install). Use the same st
 
 | Variable               | Values            | Default                                |
 | ---------------------- | ----------------- | -------------------------------------- |
-| `TASKS_API_BASE_URL`   | a URL             | `https://jsonplaceholder.typicode.com` |
+| `TASKS_API_BASE_URL`   | an `https:` URL   | `https://jsonplaceholder.typicode.com` |
 | `TASKS_API_TIMEOUT_MS` | 1000 to 30000     | `10000`                                |
 | `ALLOW_WRITES`         | `true` or `false` | `false`                                |
 
 Blank values use the defaults. An invalid value stops the server at startup with `CONFIG_INVALID`.
+
+`TASKS_API_BASE_URL` must use `https:` and must not contain a username or password. `http://` URLs are rejected.
+
+**Limits and timing.**
+
+- `list_todos` returns at most `limit` todos (1 to 50, default 20) and `list_users` at most 50 users, even if the API ignores the limit.
+- Users have `id`, `name` and `username` only. Email is removed.
+- Worst-case read time is 3 attempts × timeout + 6 s of waiting (2 waits of up to 3 s): 36 s at the default 10 s timeout, 96 s at the 30 s maximum. The timeout also covers reading the response body. Writes are tried once.
 
 ### `.cursor/mcp.json`
 
@@ -134,12 +142,14 @@ In Cursor's MCPs tab, make sure the tasks server is switched on. The green-dot c
 
 Type these in the Cursor chat.
 
-| Command           | Example                                     |
-| ----------------- | ------------------------------------------- |
-| `/plan-feature`   | `/plan-feature add retry to the API client` |
-| `/pr-description` | `/pr-description`                           |
-| `/review`         | `/review`                                   |
-| `/gen-tests`      | `/gen-tests mcp-server/src/config.ts`       |
+| Command           | Example                                     | What it can affect                                                                                    |
+| ----------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `/plan-feature`   | `/plan-feature add retry to the API client` | Instructed to write no code until you approve (a prompt, not a lock)                                  |
+| `/pr-description` | `/pr-description`                           | Writes the text in chat; the prompt says nothing about editing files                                  |
+| `/review`         | `/review`                                   | Reviews the branch and any uncommitted changes. Instructed never to edit files (a prompt, not a lock) |
+| `/gen-tests`      | `/gen-tests mcp-server/src/config.ts`       | Instructed to change test files only, never the source file (a prompt, not a lock)                    |
+
+Commands are prompts. Only the hooks and Cursor's own approvals are enforced.
 
 Example MCP prompts (the `tasks` server):
 
@@ -193,9 +203,20 @@ Four locks on MCP writes:
 
 Hooks fail closed where it matters. If `block-dangerous.mjs` breaks or cannot read its input, shell commands are blocked. If `confirm-writes.mjs` cannot read its input, it asks.
 
+Hooks never pre-approve. They only send `deny`, `ask` or `{}` (no opinion), never `allow`, so Cursor's own approvals still decide everything the hooks don't object to. `confirm-writes.mjs` asks only for the `tasks` server's `create_todo`, `update_todo` and `delete_todo`.
+
+The stop hook skips aborted or errored runs, and kills any check that runs longer than 120 s. If checks still fail on the last retry, it tells the agent to stop fixing and tell you which checks fail.
+
 Details for every rule, command, hook and tool: [docs/HARNESS.md](docs/HARNESS.md).
 
 Every MCP error code and how failures and retries behave: [MCP errors and failure behaviour](docs/HARNESS.md#mcp-errors-and-failure-behaviour).
+
+MCP server notes (details in [docs/HARNESS.md](docs/HARNESS.md#mcp-server-security-notes)):
+
+- `WRITE_DISABLED` is defence in depth. It can't be reached through MCP while the write tools are hidden, so it is tested at the API-client level.
+- `delete_todo`'s result is built locally (`{ deleted: true, id }`), and write titles are trimmed.
+- There are no per-user permissions: any `userId` is accepted. A real API would need authentication and per-user checks.
+- Upstream text (todo titles, user names) is untrusted and reaches the agent, including through allowlisted read tools. That is a prompt-injection risk. Tool descriptions tell the agent to treat it as data, but that is only a hint.
 
 ## 11. Troubleshooting
 
@@ -223,11 +244,14 @@ CI runs `npm run format:check` on every PR.
 
 ## 12. Known limitations
 
-- The dangerous-command list can be worked around (e.g. `rm -r` is not blocked). The agent is told not to retry with another command.
+- The block list is best effort. It can be worked around (e.g. `rm -r` alone, a command built from variables, a command hidden in a script) and it can give false positives on commands that only mention a pattern (e.g. `echo "rm -r -f"`, or a commit message containing `DROP TABLE`). The agent is told not to retry with another command.
 - JSONPlaceholder simulates writes: create, update and delete return realistic responses, but nothing is saved.
 - Hooks never log payloads, because they can contain the user's email and full commands.
 - Edits made through shell commands (e.g. `sed -i`, `echo > file`) skip the stop hook, so the checks may not run. CI is the backstop.
 - The format hook only covers edits made by the agent.
 - Run Mode can't be enforced by the repo. Every developer must set it to Allowlist.
 - CI has not run on a hosted repo yet.
+- GitHub Actions are pinned to tags (`actions/checkout@v4`, `actions/setup-node@v4`), not commit SHAs. If a tag is moved, CI runs different code.
+- The read tools send user names and usernames (fake, from JSONPlaceholder) to the model provider. Emails are removed, but with a real API think about personal data before enabling them.
+- Upstream text is untrusted (prompt-injection risk) and there are no per-user permissions; see the MCP server notes in [section 10](#10-safety-model).
 - The installer never updates files. To pick up a newer toolkit, copy the kit files by hand.

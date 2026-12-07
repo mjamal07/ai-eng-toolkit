@@ -59,7 +59,7 @@ export const UserSchema = z.object({
   id: IdSchema,
   name: z.string(),
   username: z.string(),
-  email: z.string(),
+  // No email on purpose: data minimisation. Zod strips it if the API sends one.
 });
 
 export type Todo = z.infer<typeof TodoSchema>;

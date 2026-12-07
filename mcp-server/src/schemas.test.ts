@@ -283,7 +283,6 @@ describe("UserSchema", () => {
     id: 1,
     name: "Ada Lovelace",
     username: "ada",
-    email: "ada@example.com",
   };
 
   it("accepts a valid user from the API", () => {
@@ -294,9 +293,21 @@ describe("UserSchema", () => {
     expect(UserSchema.parse({ ...user, phone: "123" })).toEqual(user);
   });
 
+  it("strips the email the API sends, so it never reaches the agent", () => {
+    const parsed = UserSchema.parse({ ...user, email: "ada@example.com" });
+    expect(parsed).toEqual(user);
+    expect(parsed).not.toHaveProperty("email");
+  });
+
+  it("accepts a user that has no email", () => {
+    expect(UserSchema.safeParse(user).success).toBe(true);
+  });
+
   it("rejects a user with a missing field", () => {
-    const result = UserSchema.safeParse({ ...user, email: undefined });
-    expect(issuesOf(result)).toEqual([{ code: "invalid_type", path: "email" }]);
+    const result = UserSchema.safeParse({ ...user, username: undefined });
+    expect(issuesOf(result)).toEqual([
+      { code: "invalid_type", path: "username" },
+    ]);
   });
 
   it("rejects a user with a wrong type", () => {

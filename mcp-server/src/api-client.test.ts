@@ -11,8 +11,9 @@ const user = {
   id: 1,
   name: "Ada Lovelace",
   username: "ada",
-  email: "ada@example.com",
 };
+// What the upstream API sends: it includes an email, which we never pass on
+const apiUser = { ...user, email: "ada@example.com" };
 
 function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -95,6 +96,48 @@ describe("reading users", () => {
     await expect(client.getUser(1)).resolves.toEqual(user);
   });
 
+  it("drops the email from every user in the list", async () => {
+    const { client, fetchFn } = setup();
+    fetchFn.mockResolvedValueOnce(jsonResponse([apiUser]));
+
+    const users = await client.listUsers();
+    expect(users).toEqual([user]);
+    expect(users[0]).not.toHaveProperty("email");
+  });
+
+  it("drops the email from a single user", async () => {
+    const { client, fetchFn } = setup();
+    fetchFn.mockResolvedValueOnce(jsonResponse(apiUser));
+
+    const result = await client.getUser(1);
+    expect(result).toEqual(user);
+    expect(result).not.toHaveProperty("email");
+  });
+
+  it("returns at most 50 users even when the API sends more", async () => {
+    const { client, fetchFn } = setup();
+    const many = Array.from({ length: 60 }, (_, i) => ({
+      ...apiUser,
+      id: i + 1,
+    }));
+    fetchFn.mockResolvedValueOnce(jsonResponse(many));
+
+    const users = await client.listUsers();
+    expect(users).toHaveLength(50);
+    expect(users.map((u) => u.id)).toEqual(many.slice(0, 50).map((u) => u.id));
+  });
+
+  it("returns all users when there are exactly 50", async () => {
+    const { client, fetchFn } = setup();
+    const fifty = Array.from({ length: 50 }, (_, i) => ({
+      ...user,
+      id: i + 1,
+    }));
+    fetchFn.mockResolvedValueOnce(jsonResponse(fifty));
+
+    await expect(client.listUsers()).resolves.toHaveLength(50);
+  });
+
   it("returns INVALID_RESPONSE when a user is in the wrong shape", async () => {
     const { client, fetchFn } = setup();
     fetchFn.mockResolvedValueOnce(jsonResponse({ id: 1 }));
@@ -132,6 +175,31 @@ describe("reading todos", () => {
     expect(searchParams.get("_limit")).toBe("5");
     expect(searchParams.get("userId")).toBe("2");
     expect(searchParams.get("completed")).toBe("true");
+  });
+
+  it("returns only the first `limit` todos when the API ignores _limit", async () => {
+    const { client, fetchFn } = setup();
+    const many = Array.from({ length: 30 }, (_, i) => ({ ...todo, id: i + 1 }));
+    fetchFn.mockResolvedValueOnce(jsonResponse(many));
+
+    const todos = await client.listTodos({ limit: 5 });
+    expect(todos).toHaveLength(5);
+    expect(todos.map((t) => t.id)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("returns every todo when the API sends fewer than the limit", async () => {
+    const { client, fetchFn } = setup();
+    fetchFn.mockResolvedValueOnce(jsonResponse([todo, { ...todo, id: 2 }]));
+
+    await expect(client.listTodos({ limit: 5 })).resolves.toHaveLength(2);
+  });
+
+  it("returns all todos when the API sends exactly the limit", async () => {
+    const { client, fetchFn } = setup();
+    const exact = Array.from({ length: 5 }, (_, i) => ({ ...todo, id: i + 1 }));
+    fetchFn.mockResolvedValueOnce(jsonResponse(exact));
+
+    await expect(client.listTodos({ limit: 5 })).resolves.toHaveLength(5);
   });
 
   it("sends completed=false when the filter is false", async () => {
@@ -564,6 +632,93 @@ describe("retrying GET requests", () => {
       code: "UPSTREAM_ERROR",
     });
     expect(fetchFn).toHaveBeenCalledTimes(3);
+  });
+});
+
+/** A 200 response whose body read fails, as when the timeout fires mid-body. */
+function bodyFailure(error: Error): Response {
+  const response = jsonResponse([]);
+  vi.spyOn(response, "json").mockRejectedValue(error);
+  return response;
+}
+
+describe("timeouts while reading the response body", () => {
+  it.each([
+    ["TimeoutError", () => timeoutError()],
+    ["AbortError", () => new DOMException("aborted", "AbortError")],
+  ])(
+    "returns UPSTREAM_TIMEOUT when reading the body fails with %s",
+    async (_name, makeError) => {
+      const { client, fetchFn } = setup();
+      const cause = makeError();
+      fetchFn.mockImplementation(() => Promise.resolve(bodyFailure(cause)));
+
+      await expect(client.listUsers()).rejects.toMatchObject({
+        code: "UPSTREAM_TIMEOUT",
+        cause,
+      });
+    },
+  );
+
+  it("retries a GET after the body read times out and returns the next good response", async () => {
+    const { client, fetchFn, sleep } = setup();
+    fetchFn
+      .mockResolvedValueOnce(bodyFailure(timeoutError()))
+      .mockResolvedValueOnce(jsonResponse([user]));
+
+    await expect(client.listUsers()).resolves.toEqual([user]);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    expect(sleep).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives up after 3 attempts when the body read keeps timing out", async () => {
+    const { client, fetchFn, sleep } = setup();
+    fetchFn.mockImplementation(() =>
+      Promise.resolve(bodyFailure(timeoutError())),
+    );
+
+    await expect(client.getUser(1)).rejects.toMatchObject({
+      code: "UPSTREAM_TIMEOUT",
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(3);
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([300, 600]);
+  });
+
+  it("does not retry a POST when the body read times out", async () => {
+    const { client, fetchFn, sleep } = setup();
+    fetchFn.mockImplementation(() =>
+      Promise.resolve(bodyFailure(timeoutError())),
+    );
+
+    await expect(
+      client.createTodo({ userId: 1, title: "x", completed: false }),
+    ).rejects.toMatchObject({ code: "UPSTREAM_TIMEOUT" });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it("does not retry a DELETE when the body read times out", async () => {
+    const { client, fetchFn } = setup();
+    fetchFn.mockImplementation(() =>
+      Promise.resolve(bodyFailure(timeoutError())),
+    );
+
+    await expect(client.deleteTodo(1)).rejects.toMatchObject({
+      code: "UPSTREAM_TIMEOUT",
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("still returns INVALID_RESPONSE, without retrying, when the body read fails for another reason", async () => {
+    const { client, fetchFn } = setup();
+    fetchFn.mockImplementation(() =>
+      Promise.resolve(bodyFailure(new SyntaxError("Unexpected token"))),
+    );
+
+    await expect(client.listUsers()).rejects.toMatchObject({
+      code: "INVALID_RESPONSE",
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -4,6 +4,7 @@
 
 - Does it do what the change claims? Any edge case missed (empty, null, huge input)?
 - Did it invent an API contract or data shape without saying so?
+- Does any claim of "it worked" rest on actual evidence (a test, an output, a log), not on assumption?
 
 ## Errors
 
