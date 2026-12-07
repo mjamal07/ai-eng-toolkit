@@ -27,6 +27,7 @@ const CORE_FILES = [
   ".cursor/hooks/block-dangerous.mjs",
   ".cursor/hooks/confirm-writes.mjs",
   ".cursor/hooks/format-and-lint.mjs",
+  ".cursor/hooks/lib/edit-marker.mjs",
   ".cursor/hooks/typecheck-and-test.mjs",
   ".cursor/hooks.json",
   ".agents/skills/code-review/SKILL.md",

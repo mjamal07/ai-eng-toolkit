@@ -1,20 +1,12 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { markerPath } from "./lib/edit-marker.mjs";
 
 const input = JSON.parse(readFileSync(0, "utf8"));
 // Only enforce checks when the agent edited files in this conversation.
 // Unknown conversation: run the checks anyway (the safe default).
-const conversationId = String(input.conversation_id ?? "").replace(
-  /[^a-zA-Z0-9-]/g,
-  "",
-);
-if (
-  conversationId &&
-  !existsSync(join(tmpdir(), "ai-eng-toolkit", `${conversationId}.edited`))
-) {
+const marker = markerPath(input.conversation_id);
+if (marker && !existsSync(marker)) {
   console.log("{}");
   process.exit(0);
 }
