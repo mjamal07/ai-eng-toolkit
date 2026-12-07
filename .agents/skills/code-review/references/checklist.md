@@ -18,7 +18,7 @@
 
 ## Style
 
-- Follows .cursor/rules/verify-before-done.mdc (naming, async/await, no `any`)?
+- Follows .cursor/rules/coding-standards.mdc (naming, async/await, no `any`)?
 - Logic copy-pasted when it should be a shared helper?
 
 ## Tests

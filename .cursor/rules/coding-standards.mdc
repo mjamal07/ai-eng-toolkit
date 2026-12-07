@@ -1,5 +1,5 @@
 ---
-description: Darwin.CX TypeScript coding standards. Use when writing, changing or reviewing .ts files.
+description: SampleProject's TypeScript coding standards. Use when writing, changing or reviewing .ts files.
 globs: ["**/*.ts"]
 alwaysApply: false
 ---
@@ -8,7 +8,7 @@ alwaysApply: false
 
 ## Files and naming
 - File names in kebab-case; tests sit beside the source as `name.test.ts`
-- Every source file starts with the Darwin.CX license header: copy it from a file in the same package
+- Every source file starts with the SampleProjects license header: copy it from a file in the same package
 - Functions and variables in camelCase, starting with a verb: create, calculate, parse, normalize, is, assert
 - Constants and error codes in UPPER_SNAKE_CASE (`MAX_RETRIES`, `INVALID_BATCH_SIZE`)
 - Types and classes in PascalCase, no `I` prefix on interfaces
