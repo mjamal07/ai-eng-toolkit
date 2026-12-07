@@ -1,6 +1,6 @@
 {
   "name": "ai-eng-toolkit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Reusable kit of Cursor rules, commands, a shared code-review skill, hooks and a TypeScript MCP server.",
   "private": true,
   "scripts": {
