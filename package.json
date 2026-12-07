@@ -7,7 +7,8 @@
     "test": "vitest run --passWithNoTests",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "mcp": "tsx mcp-server/src/index.ts"
+    "mcp": "tsx mcp-server/src/index.ts",
+    "format": "prettier --write ."
   },
   "keywords": [],
   "author": "",

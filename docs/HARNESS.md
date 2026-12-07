@@ -35,6 +35,8 @@ Tested on Cursor 3.32.25.
 | `typecheck-and-test.mjs` | When the agent finishes      | Runs typecheck, lint and tests. If they fail, sends the agent back to fix them (max 3 times)                                           | The agent finishes normally                       |
 | `confirm-writes.mjs`     | Before any MCP tool call     | Answers "ask" for `create_todo`, `update_todo`, `delete_todo`                                                                          | The other locks still apply                       |
 
+The format hook only runs on edits made by the agent. After editing by hand, run npm run format. CI checks formatting on every PR.
+
 ## MCP server: `tasks` (wraps JSONPlaceholder)
 
 | Tool                         | Type        | Notes                                                       |

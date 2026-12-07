@@ -5,10 +5,12 @@ let input;
 try {
   input = JSON.parse(raw);
 } catch {
-  console.log(JSON.stringify({
-    permission: "ask",
-    user_message: "The safety hook could not read this tool call. Approve?",
-  }));
+  console.log(
+    JSON.stringify({
+      permission: "ask",
+      user_message: "The safety hook could not read this tool call. Approve?",
+    }),
+  );
   process.exit(0);
 }
 const toolName = String(input.tool_name ?? input.toolName ?? "");

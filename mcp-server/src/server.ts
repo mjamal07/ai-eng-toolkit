@@ -18,7 +18,11 @@ export interface TasksServerOptions {
   logger?: Logger;
 }
 
-export function createTasksServer({ client, config, logger }: TasksServerOptions): McpServer {
+export function createTasksServer({
+  client,
+  config,
+  logger,
+}: TasksServerOptions): McpServer {
   const log: Logger = logger ?? {
     warn: (message) => console.error(message),
     error: (message) => console.error(message),
@@ -28,16 +32,28 @@ export function createTasksServer({ client, config, logger }: TasksServerOptions
   async function run(action: () => Promise<unknown>): Promise<CallToolResult> {
     try {
       const data = await action();
-      return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
+      return {
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+      };
     } catch (err: unknown) {
       if (err instanceof TasksApiError) {
-        return { isError: true, content: [{ type: "text", text: `${err.code}: ${err.message}` }] };
+        return {
+          isError: true,
+          content: [{ type: "text", text: `${err.code}: ${err.message}` }],
+        };
       }
       // Unknown errors: log details to stderr, but never leak them to the agent
-      log.error(`[TasksMcpServer] unexpected error: ${err instanceof Error ? err.message : String(err)}`);
+      log.error(
+        `[TasksMcpServer] unexpected error: ${err instanceof Error ? err.message : String(err)}`,
+      );
       return {
         isError: true,
-        content: [{ type: "text", text: "INTERNAL_ERROR: Something went wrong. Check the server logs." }],
+        content: [
+          {
+            type: "text",
+            text: "INTERNAL_ERROR: Something went wrong. Check the server logs.",
+          },
+        ],
       };
     }
   }
@@ -46,7 +62,8 @@ export function createTasksServer({ client, config, logger }: TasksServerOptions
     "list_users",
     {
       title: "List users",
-      description: "Read-only. Lists all team members (id, name, username, email).",
+      description:
+        "Read-only. Lists all team members (id, name, username, email).",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
@@ -94,55 +111,71 @@ export function createTasksServer({ client, config, logger }: TasksServerOptions
     async ({ id }) => run(() => client.getTodo(id)),
   );
 
-    // Lock 1: write tools only exist when ALLOW_WRITES=true
-    if (config.allowWrites) {
-      server.registerTool(
-        "create_todo",
-        {
-          title: "Create todo",
-          description:
-            "WRITE. Creates a todo for a user. Note: JSONPlaceholder simulates writes, so nothing is saved.",
-          inputSchema: createTodoShape,
-          annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  // Lock 1: write tools only exist when ALLOW_WRITES=true
+  if (config.allowWrites) {
+    server.registerTool(
+      "create_todo",
+      {
+        title: "Create todo",
+        description:
+          "WRITE. Creates a todo for a user. Note: JSONPlaceholder simulates writes, so nothing is saved.",
+        inputSchema: createTodoShape,
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: false,
         },
-        async (input) => run(() => client.createTodo(input)),
-      );
-  
-      server.registerTool(
-        "update_todo",
-        {
-          title: "Update todo",
-          description: "WRITE. Changes a todo's title and/or completed status. Give at least one.",
-          inputSchema: updateTodoShape,
-          annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
-        },
-        async (input) =>
-          run(async () => {
-            const checked = UpdateTodoInput.safeParse(input);
-            if (!checked.success) {
-              throw new TasksApiError(
-                "INVALID_INPUT",
-                "Give at least one of title or completed to update",
-                { field: "title" },
-              );
-            }
-            const { id, ...changes } = checked.data;
-            return client.updateTodo(id, changes);
-          }),
-      );
-  
-      server.registerTool(
-        "delete_todo",
-        {
-          title: "Delete todo",
-          description: "DESTRUCTIVE. Deletes a todo. Requires confirm: true. Cannot be undone.",
-          inputSchema: deleteTodoShape,
-          annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
-        },
-        async ({ id }) => run(() => client.deleteTodo(id)),
-      );
-    }
+      },
+      async (input) => run(() => client.createTodo(input)),
+    );
 
-  log.warn(`[TasksMcpServer] write tools are ${config.allowWrites ? "ON" : "OFF"}`);
+    server.registerTool(
+      "update_todo",
+      {
+        title: "Update todo",
+        description:
+          "WRITE. Changes a todo's title and/or completed status. Give at least one.",
+        inputSchema: updateTodoShape,
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+        },
+      },
+      async (input) =>
+        run(async () => {
+          const checked = UpdateTodoInput.safeParse(input);
+          if (!checked.success) {
+            throw new TasksApiError(
+              "INVALID_INPUT",
+              "Give at least one of title or completed to update",
+              { field: "title" },
+            );
+          }
+          const { id, ...changes } = checked.data;
+          return client.updateTodo(id, changes);
+        }),
+    );
+
+    server.registerTool(
+      "delete_todo",
+      {
+        title: "Delete todo",
+        description:
+          "DESTRUCTIVE. Deletes a todo. Requires confirm: true. Cannot be undone.",
+        inputSchema: deleteTodoShape,
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: true,
+          idempotentHint: true,
+        },
+      },
+      async ({ id }) => run(() => client.deleteTodo(id)),
+    );
+  }
+
+  log.warn(
+    `[TasksMcpServer] write tools are ${config.allowWrites ? "ON" : "OFF"}`,
+  );
   return server;
 }

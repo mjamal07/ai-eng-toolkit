@@ -4,11 +4,14 @@ let input;
 try {
   input = JSON.parse(readFileSync(0, "utf8"));
 } catch {
-  console.log(JSON.stringify({
-    permission: "deny",
-    user_message: "Blocked: the safety hook could not read this command",
-    agent_message: "The safety hook could not read this command, so it was blocked. Ask the user to run it.",
-  }));
+  console.log(
+    JSON.stringify({
+      permission: "deny",
+      user_message: "Blocked: the safety hook could not read this command",
+      agent_message:
+        "The safety hook could not read this command, so it was blocked. Ask the user to run it.",
+    }),
+  );
   process.exit(0);
 }
 const command = String(input.command ?? "");

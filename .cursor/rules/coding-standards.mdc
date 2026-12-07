@@ -1,5 +1,5 @@
 ---
-description: SampleProject's TypeScript coding standards. Use when writing, changing or reviewing .ts files.
+description: -'s TypeScript coding standards. Use when writing, changing or reviewing .ts files.
 globs: ["**/*.ts"]
 alwaysApply: false
 ---
@@ -12,7 +12,7 @@ alwaysApply: false
 - Functions and variables in camelCase, starting with a verb: create, calculate, parse, normalize, is, assert
 - Constants and error codes in UPPER_SNAKE_CASE (`MAX_RETRIES`, `INVALID_BATCH_SIZE`)
 - Types and classes in PascalCase, no `I` prefix on interfaces
-- Use snake_case only for fields that mirror an external API or stored data (e.g. `client_uuid`)
+- Use snake_case only for fields that mirror an external API or stored data (e.g. `external_id`)
 
 ## TypeScript
 - Code must pass strict mode, noUnusedLocals, noUnusedParameters and noImplicitReturns
@@ -44,7 +44,7 @@ alwaysApply: false
 ## Logging
 - Accept an optional injected `logger`; fall back to console.error
 - `warn` = degraded but continuing, `error` = failed
-- Prefix messages with the component name, e.g. `[AtlasAdapter]`
+- Prefix messages with the component name, e.g. `[PaymentClient]`
 - Never log secrets, tokens, addresses or other customer data
 
 ## Before you finish

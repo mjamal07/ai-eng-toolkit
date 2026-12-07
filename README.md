@@ -143,6 +143,8 @@ npm run mcp
 
 **Writes not asking for approval.** Check Run Mode. It must be Allowlist (see Configure).
 
+The format hook only runs on edits made by the agent. After editing by hand, run npm run format. CI checks formatting on every PR.
+
 ## 10. Known limitations
 
 - The dangerous-command list can be worked around (e.g. `rm -r` is not blocked). The agent is told not to retry with another command.
