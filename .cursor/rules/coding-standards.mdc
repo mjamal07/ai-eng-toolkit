@@ -1,5 +1,5 @@
 ---
-description: -'s TypeScript coding standards. Use when writing, changing or reviewing .ts files.
+description: Team TypeScript coding standards. Use when writing, changing or reviewing .ts files.
 globs: ["**/*.ts"]
 alwaysApply: false
 ---
@@ -8,7 +8,7 @@ alwaysApply: false
 
 ## Files and naming
 - File names in kebab-case; tests sit beside the source as `name.test.ts`
-- Every source file starts with the SampleProjects license header: copy it from a file in the same package
+- If other source files in the package start with a license header, copy it exactly into new files
 - Functions and variables in camelCase, starting with a verb: create, calculate, parse, normalize, is, assert
 - Constants and error codes in UPPER_SNAKE_CASE (`MAX_RETRIES`, `INVALID_BATCH_SIZE`)
 - Types and classes in PascalCase, no `I` prefix on interfaces
@@ -50,5 +50,3 @@ alwaysApply: false
 ## Before you finish
 - Don't copy-paste logic: extract a shared helper instead
 - Run lint, typecheck and tests, and fix failures before saying the task is done
-
-- If other source files in the package start with a license header, copy it exactly into new files

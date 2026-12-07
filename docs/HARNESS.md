@@ -1,7 +1,7 @@
 # Harness: what every piece does
 
 Every rule, command, skill, hook and tool in this kit, when it runs, and what it can affect.
-Tested on Cursor 3.32.25.
+Tested on Cursor 3.32.25; older versions untested.
 
 ## Rules (always-on knowledge)
 

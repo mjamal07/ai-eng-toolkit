@@ -1,4 +1,3 @@
-// Entry point for the rca-toolkit MCP server. Built in Step 4.
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createApiClient } from "./api-client.js";
 import { loadConfig } from "./config.js";

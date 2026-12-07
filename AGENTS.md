@@ -4,7 +4,7 @@ Reusable kit of Cursor rules, commands, a shared code-review skill, hooks, and a
 
 ## Stack
 
-- Node.js 20+
+- Node.js 22.12+
 - TypeScript
 - Vitest
 - ESLint
@@ -16,8 +16,8 @@ Reusable kit of Cursor rules, commands, a shared code-review skill, hooks, and a
 - `.cursor/commands` — reusable Cursor commands
 - `.cursor/hooks` — Cursor hooks
 - `.agents/skills/code-review` — shared code-review skill
-- `mcp-server/src` — TypeScript MCP server
-- `mcp-server/tests` — MCP server tests
+- `mcp-server/src` — TypeScript MCP server; its tests sit beside their source as `name.test.ts`
+- `tests` — hook tests
 - `scripts` — install and packaging scripts
 - `docs` — documentation
 - `.github/workflows` — CI workflows

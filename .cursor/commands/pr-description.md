@@ -1,4 +1,9 @@
-Write a PR description for the changes on this branch (git diff main...HEAD):
+Write a PR description for the changes on this branch.
+
+First find the repo's default branch with
+`git symbolic-ref --short refs/remotes/origin/HEAD` (don't assume `main`).
+If it can't be found, ask the user which branch to compare against.
+Then diff against it: `git diff <default-branch>...HEAD`.
 
 - What changed and why
 - How to test it

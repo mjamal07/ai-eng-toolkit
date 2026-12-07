@@ -44,6 +44,6 @@
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["mcp-server/src/**/*", "mcp-server/tests/**/*", "tests/**/*"],
+  "include": ["mcp-server/src/**/*", "tests/**/*"],
   "exclude": ["node_modules", "dist"]
 }

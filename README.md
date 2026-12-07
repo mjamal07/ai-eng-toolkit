@@ -16,21 +16,24 @@ A reusable AI engineering toolkit for Cursor. It bundles project rules, commands
 
 ## 3. Prerequisites
 
-- Node.js 20 or newer (from `AGENTS.md`; CI uses Node 20)
-- npm (TODO: confirm minimum version)
-- Cursor 3.32.25 (the version this kit was tested on)
+- Node 22.12+ (see `.nvmrc`)
+- npm 10+
+- Cursor 3.32.25 (tested; older versions untested)
+- Git: the `/review` and `/pr-description` commands compare against your default branch, so make sure it exists locally
 
 ## 4. Install
 
 The install script is not written yet. For now, clone and install dependencies:
 
 ```bash
-git clone <repo-url>
+git clone https://github.com/jamalnabiashrafi/ai-eng-toolkit.git
 cd ai-eng-toolkit
-npm install
+npm ci
 ```
 
-TODO: confirm the repo URL.
+`npm ci` matches CI. `npm install` also works.
+
+A normal clone sets origin/HEAD automatically. If /review asks which branch to compare against, run: `git remote set-head origin --auto`
 
 ## 5. Configure
 
@@ -62,9 +65,19 @@ The server is already registered. Writes are off:
 
 To turn writes on, change `ALLOW_WRITES` to `"true"` deliberately.
 
+The tasks MCP server needs internet access to jsonplaceholder.typicode.com (tests don't).
+
+In Cursor's MCPs tab, make sure the tasks server is switched on.
+
+Hooks run with Node and npm; if a hook fails with 'command not found', Cursor can't see Node on its PATH. Start Cursor from a terminal or use the full path to node.
+
 ### Cursor Run Mode
 
-Set Run Mode to **Allowlist**, and allowlist only the read tools. TODO: confirm where this setting is in the Cursor UI.
+Run Mode is a per-user Cursor setting. The repo can't enforce it, so every developer must set it.
+
+Set the mode in **Cursor Settings → Agents → Execution and Approvals → Run Mode → Allowlist**.
+
+To allowlist only the read tools, click **Add to allowlist** the first time each of `list_users`, `get_user`, `list_todos` and `get_todo` asks. Never allowlist `create_todo`, `update_todo` or `delete_todo`.
 
 - Auto-Review mode: an AI classifier may run write tools without asking.
 - Run Everything mode: nothing asks.
@@ -98,9 +111,11 @@ JSONPlaceholder simulates writes, so nothing is saved.
 
 ## 7. Verify it works
 
-1. Tests:
+1. Checks:
 
    ```bash
+   npm run lint
+   npm run typecheck
    npm test
    ```
 
@@ -143,7 +158,11 @@ npm run mcp
 
 **Writes not asking for approval.** Check Run Mode. It must be Allowlist (see Configure).
 
-The format hook only runs on edits made by the agent. After editing by hand, run npm run format. CI checks formatting on every PR.
+- The format hook only runs on edits made by the agent. After editing by hand, run:
+  ```bash
+  npm run format
+  ```
+  CI runs `npm run format:check` on every PR.
 
 ## 10. Known limitations
 

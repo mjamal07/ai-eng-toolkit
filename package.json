@@ -1,18 +1,19 @@
 {
   "name": "ai-eng-toolkit",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Reusable kit of Cursor rules, commands, a shared code-review skill, hooks and a TypeScript MCP server.",
+  "private": true,
   "scripts": {
     "test": "vitest run --passWithNoTests",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "mcp": "tsx mcp-server/src/index.ts",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "UNLICENSED",
   "type": "module",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -26,7 +27,10 @@
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.74.0",
-    "typescript6": "npm:typescript@6.0.2",
     "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=22.12",
+    "npm": ">=10"
   }
 }
