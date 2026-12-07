@@ -1,0 +1,11 @@
+---
+description: How we write tests. Use when writing or changing *.test.ts files.
+globs: ["**/*.test.ts"]
+alwaysApply: false
+---
+- Use Vitest; put tests beside the source as name.test.ts
+- Test three things for every function: the happy path, invalid input, and failure cases
+- Never call real APIs, real data or the network; pass fake functions for injected options (httpPost, sleep, now, logger)
+- One behaviour per test; name tests as sentences ("returns NOT_FOUND when the run does not exist")
+- Assert on error codes, not on message text
+- Tests must be fast and repeatable: no real timers, no random values, no test that depends on another
