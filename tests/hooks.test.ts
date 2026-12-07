@@ -1,12 +1,30 @@
 import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const BLOCK_DANGEROUS = fileURLToPath(
   new URL("../.cursor/hooks/block-dangerous.mjs", import.meta.url),
 );
 const CONFIRM_WRITES = fileURLToPath(
   new URL("../.cursor/hooks/confirm-writes.mjs", import.meta.url),
+);
+
+const FORMAT_AND_LINT = fileURLToPath(
+  new URL("../.cursor/hooks/format-and-lint.mjs", import.meta.url),
+);
+const TYPECHECK_AND_TEST = fileURLToPath(
+  new URL("../.cursor/hooks/typecheck-and-test.mjs", import.meta.url),
 );
 
 interface HookOutput {
@@ -110,5 +128,126 @@ describe("confirm-writes hook", () => {
 
   it("asks when stdin is not valid JSON", () => {
     expect(runHookRaw(CONFIRM_WRITES, "not json").permission).toBe("ask");
+  });
+});
+
+describe("edit marker hooks", () => {
+  let root: string;
+  let tmp: string;
+  let workspace: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "hooks-test-"));
+    tmp = join(root, "tmp");
+    workspace = join(root, "workspace");
+    mkdirSync(tmp);
+    mkdirSync(workspace);
+    // Fake project whose npm scripts only record that they ran
+    writeFileSync(
+      join(workspace, "run.cjs"),
+      "require('node:fs').appendFileSync('ran.log', process.argv[2] + '\\n');\n",
+    );
+    writeFileSync(
+      join(workspace, "package.json"),
+      JSON.stringify({
+        name: "fake",
+        scripts: {
+          typecheck: "node run.cjs typecheck",
+          lint: "node run.cjs lint",
+          test: "node run.cjs test",
+        },
+      }),
+    );
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  /** Runs a hook with TMPDIR pointing at the temp folder and returns what it printed. */
+  function runWithTmp(script: string, input: unknown) {
+    const result = spawnSync(process.execPath, [script], {
+      input: JSON.stringify(input),
+      encoding: "utf8",
+      env: { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp },
+    });
+    expect(result.status).toBe(0);
+    return JSON.parse(result.stdout) as Record<string, unknown>;
+  }
+
+  const markerDir = () => join(tmp, "ai-eng-toolkit");
+  const ranLog = () => join(workspace, "ran.log");
+
+  describe("format-and-lint", () => {
+    it("writes <tmp>/ai-eng-toolkit/<id>.edited for a conversation_id", () => {
+      const output = runWithTmp(FORMAT_AND_LINT, {
+        conversation_id: "abc-123",
+        workspace_roots: [workspace],
+      });
+      expect(output).toEqual({});
+      expect(existsSync(join(markerDir(), "abc-123.edited"))).toBe(true);
+    });
+
+    it("writes no marker without a conversation_id", () => {
+      runWithTmp(FORMAT_AND_LINT, { workspace_roots: [workspace] });
+      expect(existsSync(markerDir())).toBe(false);
+    });
+
+    it.each(["../evil", "../../evil", "a/b", "a\\b", "/etc/evil"])(
+      "sanitises conversation_id %j so nothing is written outside the folder",
+      (conversationId) => {
+        runWithTmp(FORMAT_AND_LINT, {
+          conversation_id: conversationId,
+          workspace_roots: [workspace],
+        });
+
+        // Only the marker folder was created inside the temp folder
+        expect(readdirSync(tmp)).toEqual(["ai-eng-toolkit"]);
+        // Nothing leaked above the temp folder (workspace + tmp only)
+        expect(readdirSync(root).sort()).toEqual(["tmp", "workspace"]);
+        // Exactly one marker, directly inside the folder, with no path separators in its name
+        const files = readdirSync(markerDir());
+        expect(files).toHaveLength(1);
+        expect(files[0]).toMatch(/^[a-zA-Z0-9-]+\.edited$/);
+      },
+    );
+  });
+
+  describe("typecheck-and-test", () => {
+    it("answers {} without running npm when no marker exists for the id", () => {
+      const output = runWithTmp(TYPECHECK_AND_TEST, {
+        conversation_id: "no-marker",
+        workspace_roots: [workspace],
+      });
+      expect(output).toEqual({});
+      expect(existsSync(ranLog())).toBe(false);
+    });
+
+    it("runs the checks when a marker exists for the id", () => {
+      mkdirSync(markerDir(), { recursive: true });
+      writeFileSync(join(markerDir(), "has-marker.edited"), "");
+      const output = runWithTmp(TYPECHECK_AND_TEST, {
+        conversation_id: "has-marker",
+        workspace_roots: [workspace],
+      });
+      expect(output).toEqual({});
+      expect(readFileSync(ranLog(), "utf8").trim().split("\n")).toEqual([
+        "typecheck",
+        "lint",
+        "test",
+      ]);
+    });
+
+    it("still runs the checks when conversation_id is missing", () => {
+      const output = runWithTmp(TYPECHECK_AND_TEST, {
+        workspace_roots: [workspace],
+      });
+      expect(output).toEqual({});
+      expect(readFileSync(ranLog(), "utf8").trim().split("\n")).toEqual([
+        "typecheck",
+        "lint",
+        "test",
+      ]);
+    });
   });
 });
