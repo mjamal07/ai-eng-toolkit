@@ -242,6 +242,19 @@ export function install({ target, withMcp = false, dryRun = false }) {
 }
 
 function printSummary(result) {
+  const steps = [
+    "Make sure npm run lint, npm run typecheck and npm test already work in this project. The kit's hooks run them.",
+    "Fill in the TODOs in AGENTS.md",
+    "Quit Cursor fully (Cmd + Q) and reopen this project, so the hooks load",
+    "Cursor Settings > Agents > Execution and Approvals > Run Mode > Allowlist",
+    "Check the Hooks panel shows 4 hooks",
+  ];
+  if (result.withMcp) {
+    if (mcpPackagesAreMissing(result.target)) {
+      steps.push("npm i @modelcontextprotocol/sdk zod && npm i -D tsx");
+    }
+    steps.push("Check the MCPs tab shows 'tasks' with a green dot");
+  }
   const lines = [
     `${result.dryRun ? "[dry run] Would install" : "Installed"} ai-eng-toolkit into ${result.target}`,
     "",
@@ -274,19 +287,8 @@ function printSummary(result) {
       : ["  (none)"]),
     "",
     "Next steps:",
-    "  1. Fill in the TODOs in AGENTS.md",
-    "  2. Quit Cursor fully (Cmd + Q) and reopen this project, so the hooks load",
-    "  3. Cursor Settings > Agents > Execution and Approvals > Run Mode > Allowlist",
-    "  4. Check the Hooks panel shows 4 hooks",
+    ...steps.map((step, index) => `  ${index + 1}. ${step}`),
   ];
-  if (result.withMcp) {
-    const mcpSteps = [];
-    if (mcpPackagesAreMissing(result.target)) {
-      mcpSteps.push("npm i @modelcontextprotocol/sdk zod && npm i -D tsx");
-    }
-    mcpSteps.push("Check the MCPs tab shows 'tasks' with a green dot");
-    lines.push(...mcpSteps.map((step, index) => `  ${index + 5}. ${step}`));
-  }
   console.log(lines.join("\n"));
 }
 

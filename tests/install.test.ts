@@ -477,10 +477,10 @@ describe("CLI", () => {
 
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(
-      "  5. npm i @modelcontextprotocol/sdk zod && npm i -D tsx",
+      "  6. npm i @modelcontextprotocol/sdk zod && npm i -D tsx",
     );
     expect(result.stdout).toContain(
-      "  6. Check the MCPs tab shows 'tasks' with a green dot",
+      "  7. Check the MCPs tab shows 'tasks' with a green dot",
     );
   });
 
@@ -504,7 +504,16 @@ describe("CLI", () => {
       "npm i @modelcontextprotocol/sdk zod && npm i -D tsx",
     );
     expect(result.stdout).toContain(
-      "  5. Check the MCPs tab shows 'tasks' with a green dot",
+      "  6. Check the MCPs tab shows 'tasks' with a green dot",
+    );
+  });
+
+  it("prints the lint/typecheck/test prerequisite as the first next step", () => {
+    const result = runCli([tmp, "--dry-run"]);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      "Next steps:\n  1. Make sure npm run lint, npm run typecheck and npm test already work in this project. The kit's hooks run them.\n  2. Fill in the TODOs in AGENTS.md",
     );
   });
 });

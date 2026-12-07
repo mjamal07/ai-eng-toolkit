@@ -37,6 +37,27 @@ Tested on Cursor 3.32.25; older versions untested.
 
 The format hook only runs on edits made by the agent. After editing by hand, run npm run format. CI checks formatting on every PR.
 
+**Stop hook only checks when files were edited.** `typecheck-and-test.mjs` runs its checks only if the agent edited files in that conversation. A chat with no edits finishes without running anything. Edits made through shell commands (e.g. `sed -i`, `echo > file`) don't count, so the checks may be skipped after them. CI is the backstop.
+
+## Install script: `scripts/install.mjs`
+
+Run it with `node <path-to>/ai-eng-toolkit/scripts/install.mjs <your-project> [--with-mcp] [--dry-run]`.
+
+| Item                                                                          | Copied                 |
+| ----------------------------------------------------------------------------- | ---------------------- |
+| `.cursor/rules/`, `.cursor/commands/`, `.cursor/hooks/`, `.cursor/hooks.json` | Always                 |
+| `.agents/skills/code-review/`                                                 | Always                 |
+| `AGENTS.md` template (with TODOs)                                             | Only if none exists    |
+| `.cursor/mcp.json`, `mcp-server/src/`                                         | Only with `--with-mcp` |
+
+Test files (`*.test.*`) are never copied.
+
+- **Never overwrites or deletes.** Existing files are only read, to compare them with the toolkit's. Each is reported as "Already up to date" (identical) or "Kept yours, differs from the toolkit". Your own `AGENTS.md` is kept and not compared.
+- **`--with-mcp`:** also copies the `tasks` MCP server and `.cursor/mcp.json`, and prints the `npm i` step if its packages are missing.
+- **`--dry-run`:** shows what would be added, without writing anything.
+- **Warnings:** it also warns about a missing `package.json` scripts (`lint`, `typecheck`, `test`), missing Prettier or ESLint, a non-Git folder, a Node version below 22.12, and a differing `hooks.json` or `mcp.json`.
+- **Prerequisite:** `npm run lint`, `npm run typecheck` and `npm test` must already work in the target project, because the stop hook runs them.
+
 ## MCP server: `tasks` (wraps JSONPlaceholder)
 
 | Tool                         | Type        | Notes                                                       |

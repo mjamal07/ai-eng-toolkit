@@ -23,7 +23,7 @@ A reusable AI engineering toolkit for Cursor. It bundles project rules, commands
 
 ## 4. Install
 
-The install script is not written yet. For now, clone and install dependencies:
+To work on the toolkit itself, clone it and install dependencies (to use it in another project, see the next section):
 
 ```bash
 git clone https://github.com/jamalnabiashrafi/ai-eng-toolkit.git
@@ -35,7 +35,47 @@ npm ci
 
 A normal clone sets origin/HEAD automatically. If /review asks which branch to compare against, run: `git remote set-head origin --auto`
 
-## 5. Configure
+## 5. Use it in your own project
+
+Install the kit into another project with the install script:
+
+```bash
+node <path-to>/ai-eng-toolkit/scripts/install.mjs <your-project> [--with-mcp] [--dry-run]
+```
+
+- `--with-mcp` also copies the `tasks` MCP server and `.cursor/mcp.json`.
+- `--dry-run` shows what would happen without changing anything. Try it first.
+
+**Prerequisite:** make sure `npm run lint`, `npm run typecheck` and `npm test` already work in your project. The kit's hooks run them.
+
+**What gets copied:**
+
+- `.cursor/rules/`, `.cursor/commands/`, `.cursor/hooks/` and `.cursor/hooks.json`
+- `.agents/skills/code-review/`
+- an `AGENTS.md` template with TODOs to fill in (only if you have no `AGENTS.md`)
+- with `--with-mcp`: `.cursor/mcp.json` and `mcp-server/src/`
+
+Test files are not copied.
+
+**Existing files are never overwritten or deleted.** If a file already exists, the script leaves it alone.
+
+**Re-running is safe.** The summary lists each existing file one of two ways:
+
+- **Already up to date**: your file is identical to the toolkit's.
+- **Kept yours, differs from the toolkit**: your file is different, so it was kept. Compare it with the toolkit's version and merge by hand. If `.cursor/hooks.json` differs, the toolkit's hooks are not wired up until you merge its entries.
+
+Your own `AGENTS.md` is always kept and never compared.
+
+**Next steps** (the script prints these too):
+
+1. Make sure `npm run lint`, `npm run typecheck` and `npm test` already work in your project.
+2. Fill in the TODOs in `AGENTS.md`.
+3. Quit Cursor fully (Cmd + Q) and reopen the project, so the hooks load.
+4. Set Run Mode to Allowlist: Cursor Settings → Agents → Execution and Approvals → Run Mode.
+5. Check the Hooks panel shows 4 hooks.
+6. With `--with-mcp`: install the packages the script names (if any are missing), then check the MCPs tab shows `tasks` with a green dot.
+
+## 6. Configure
 
 ### Environment variables (MCP server)
 
@@ -82,7 +122,7 @@ To allowlist only the read tools, click **Add to allowlist** the first time each
 - Auto-Review mode: an AI classifier may run write tools without asking.
 - Run Everything mode: nothing asks.
 
-## 6. Use it
+## 7. Use it
 
 Type these in the Cursor chat.
 
@@ -109,7 +149,7 @@ Create a todo "write docs" for user 1.
 
 JSONPlaceholder simulates writes, so nothing is saved.
 
-## 7. Verify it works
+## 8. Verify it works
 
 1. Checks:
 
@@ -133,7 +173,7 @@ JSONPlaceholder simulates writes, so nothing is saved.
 
    Expected: the command is blocked with "Blocked: recursive force delete".
 
-## 8. Safety model
+## 9. Safety model
 
 Four locks on MCP writes:
 
@@ -146,7 +186,7 @@ Hooks fail closed where it matters. If `block-dangerous.mjs` breaks or cannot re
 
 Details for every rule, command, hook and tool: [docs/HARNESS.md](docs/HARNESS.md).
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 **Hooks not running.** Fully restart Cursor after editing `.cursor/hooks.json`. Otherwise the change is ignored.
 
@@ -164,7 +204,7 @@ npm run mcp
   ```
   CI runs `npm run format:check` on every PR.
 
-## 10. Known limitations
+## 11. Known limitations
 
 - The dangerous-command list can be worked around (e.g. `rm -r` is not blocked). The agent is told not to retry with another command.
 - JSONPlaceholder simulates writes: create, update and delete return realistic responses, but nothing is saved.
