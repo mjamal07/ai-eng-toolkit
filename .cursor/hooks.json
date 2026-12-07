@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [
+      {
+        "command": "node .cursor/hooks/block-dangerous.mjs",
+        "failClosed": true
+      }
+    ],
+    "afterFileEdit": [{ "command": "node .cursor/hooks/format-and-lint.mjs" }],
+    "stop": [{ "command": "node .cursor/hooks/typecheck-and-test.mjs" }]
+  }
+}

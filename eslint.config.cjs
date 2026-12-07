@@ -10,8 +10,12 @@ Module._resolveFilename = function (request, parent, isMain, options) {
   const fromDependency =
     filename &&
     filename.includes(`${path.sep}node_modules${path.sep}`) &&
-    !filename.includes(`${path.sep}node_modules${path.sep}typescript${path.sep}`) &&
-    !filename.includes(`${path.sep}node_modules${path.sep}typescript6${path.sep}`);
+    !filename.includes(
+      `${path.sep}node_modules${path.sep}typescript${path.sep}`,
+    ) &&
+    !filename.includes(
+      `${path.sep}node_modules${path.sep}typescript6${path.sep}`,
+    );
   if (request === "typescript" && fromDependency) {
     return ts6Entry;
   }
@@ -28,7 +32,7 @@ module.exports = defineConfig(
     extends: [js.configs.recommended, tseslint.configs.recommended],
   },
   {
-    files: ["eslint.config.js"],
+    files: ["eslint.config.cjs"],
     languageOptions: {
       sourceType: "commonjs",
     },
