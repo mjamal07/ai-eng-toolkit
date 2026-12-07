@@ -16,6 +16,7 @@
 - Untrusted input validated with zod?
 - Every HTTP call has a timeout? Retries capped?
 - No secrets, tokens or customer data in code or logs?
+- Flag any change to .cursor/ (hooks, mcp.json, rules) or to ALLOW_WRITES as high severity: these change what the AI may do.
 
 ## Style
 

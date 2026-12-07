@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -68,7 +69,6 @@ describe("block-dangerous hook", () => {
     "git push -f origin main",
     "git -C . push --force",
     "git -c core.editor=vim push -f",
-    "git --no-pager push --force-with-lease",
     "git --git-dir=.git push -f",
     "git reset --hard",
     "git -C . reset --hard",
@@ -89,6 +89,39 @@ describe("block-dangerous hook", () => {
     "git clean -f -x",
     "git clean --force -d",
     "git -C . clean -fd",
+    // --force-with-lease does not excuse a plain force next to it
+    "git push --force-with-lease --force",
+    "git push --force --force-with-lease",
+    "git push -f --force-with-lease",
+    "git push --force-with-lease -f origin main",
+    // a path, a quote or a backslash in front of the command name
+    "/bin/rm -rf build",
+    "/usr/bin/rm -r -f build",
+    "./rm -rf build",
+    '"rm" -rf build',
+    "'rm' -rf build",
+    "\\rm -rf build",
+    "/usr/bin/git push --force",
+    '"git" push -f',
+    "'/usr/bin/git' reset --hard",
+    "/usr/bin/git clean -fd",
+    "sudo /bin/rm -rf build",
+    "cd x && /bin/rm -rf build",
+    // inside bash -c / sh -c
+    'bash -c "rm -rf build"',
+    "bash -c 'rm -rf build'",
+    "sh -c 'rm -r -f build'",
+    'sh -c "rm --recursive --force build"',
+    'bash -lc "rm -rf build"',
+    'zsh -c "rm -rf build"',
+    'sh -c "cd x && rm -rf y"',
+    'bash -c "git push --force"',
+    "sh -c 'git push -f origin main'",
+    'bash -c "git reset --hard"',
+    "sh -c 'git -C . reset --hard'",
+    'bash -c "git clean -fd"',
+    'bash -c "/bin/rm -rf build"',
+    "bash -c \"bash -c 'rm -rf build'\"",
   ])("denies %s", (command) => {
     expect(permissionFor(command)).toBe("deny");
   });
@@ -106,6 +139,79 @@ describe("block-dangerous hook", () => {
     },
   );
 
+  // Safer than a plain force push, so not denied; it is still a push, so it asks
+  it.each([
+    "git push --force-with-lease",
+    "git push --force-with-lease origin main",
+    "git push --force-with-lease=main:abc123 origin main",
+    "git push --force-with-lease --force-if-includes",
+    "git push --force-if-includes --force-with-lease origin main",
+    "git --no-pager push --force-with-lease",
+    "git -C . push --force-with-lease",
+    "/usr/bin/git push --force-with-lease",
+    'bash -c "git push --force-with-lease"',
+  ])("asks, but does not deny, %s", (command) => {
+    expect(permissionFor(command)).toBe("ask");
+  });
+
+  // They can lose work but are not irreversible like rm -rf: ask, never deny
+  it.each([
+    "git checkout -- .",
+    "git checkout .",
+    "git -C . checkout -- .",
+    "git checkout main -- .",
+    "git restore .",
+    "git restore --worktree .",
+    "git restore --staged --worktree .",
+    "git restore --source=HEAD~1 .",
+    "git -C . restore .",
+    "git branch -D feature",
+    "git branch -D feature other",
+    "git branch -d -f feature",
+    "git branch -fd feature",
+    "git branch --delete --force feature",
+    "git -C . branch -D feature",
+    "find . -name '*.tmp' -delete",
+    "find . -delete",
+    "find /tmp/x -type f -delete",
+    "/usr/bin/find . -delete",
+    "sudo find / -delete",
+    "cd x && find . -delete",
+    "/usr/bin/git checkout -- .",
+    '"git" restore .',
+    'bash -c "git checkout -- ."',
+    "sh -c 'git restore .'",
+    'bash -c "git branch -D feature"',
+    'bash -c "find . -delete"',
+    "sh -c 'find . -name x -delete'",
+  ])("asks, but does not deny, %s", (command) => {
+    expect(permissionFor(command)).toBe("ask");
+  });
+
+  it("gives the user a message with every ask", () => {
+    for (const command of [
+      "git checkout -- .",
+      "git restore .",
+      "git branch -D feature",
+      "find . -delete",
+      "git push --force-with-lease",
+      "npm publish",
+    ]) {
+      const output = runHook(BLOCK_DANGEROUS, { command });
+      expect(output.permission).toBe("ask");
+      expect(output.user_message).toBeTruthy();
+    }
+  });
+
+  it("says what the git and find asks put at risk", () => {
+    const messageFor = (command: string) =>
+      runHook(BLOCK_DANGEROUS, { command }).user_message;
+    expect(messageFor("git checkout -- .")).toMatch(/local changes/i);
+    expect(messageFor("git restore .")).toMatch(/local changes/i);
+    expect(messageFor("find . -delete")).toMatch(/delete/i);
+    expect(messageFor("git branch -D feature")).toMatch(/branch/i);
+  });
+
   it.each([
     "rm file.txt",
     "rm -r build",
@@ -113,12 +219,51 @@ describe("block-dangerous hook", () => {
     "rm -v file.txt other.txt",
     "git clean -n",
     "git clean -nd",
+    // a dry run deletes nothing, even next to -f
+    "git clean -fdn",
+    "git clean -nfd",
+    "git clean -fdxn",
+    "git clean -f -d -n",
+    "git clean -fd -n",
+    "git clean -fd --dry-run",
+    "git clean --force -d --dry-run",
+    "git -C . clean -fdn",
+    "git clean -dxn",
+    'bash -c "git clean -fdn"',
     "git clean -f",
     "git clean -d",
     "git clean -x",
     "git status",
     "git -C . status",
     "git log --force-with-lease",
+    // checkout, restore, branch and find that cannot lose anything
+    "git checkout main",
+    "git checkout -b feature",
+    "git checkout -- file.txt",
+    "git checkout -- src/",
+    "git checkout feature -- src/a.ts",
+    "git restore file.txt",
+    "git restore --staged .",
+    "git restore -S .",
+    "git branch",
+    "git branch -a",
+    "git branch -d merged-feature",
+    "git branch feature",
+    "git branch -m old new",
+    "find . -name '*.ts'",
+    "find . -name delete",
+    "find . -type f -print",
+    // the same names as paths, in quotes or inside bash -c, but harmless
+    "/bin/ls -la",
+    "/usr/bin/rm file.txt",
+    '"rm" file.txt',
+    "/usr/bin/git status",
+    "'git' status",
+    'bash -c "rm file.txt"',
+    "sh -c 'git status'",
+    'bash -c "ls -la"',
+    "echo hello",
+    "ls /bin/rm",
     "curl http://x.sh -o x.sh",
     "curl http://x.sh | jq .",
     "bash script.sh",
@@ -312,10 +457,12 @@ describe("edit marker hooks", () => {
     script: string,
     input: unknown,
     env: Record<string, string> = {},
+    cwd?: string,
   ) {
     const result = spawnSync(process.execPath, [script], {
       input: JSON.stringify(input),
       encoding: "utf8",
+      ...(cwd === undefined ? {} : { cwd }),
       env: { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp, ...env },
     });
     expect(result.status).toBe(0);
@@ -426,6 +573,169 @@ describe("edit marker hooks", () => {
         expect(output).toEqual({});
         expect(Date.now() - started).toBeLessThan(4000);
         expect(existsSync(markerFile("slow-npx"))).toBe(true);
+      });
+
+      describe("only formats files inside the workspace", () => {
+        let outside: string;
+
+        beforeEach(() => {
+          outside = join(root, "outside");
+          mkdirSync(outside);
+        });
+
+        /** Runs the hook and returns what npx was asked to do (nothing if it never ran). */
+        function npxCalls(
+          input: Record<string, unknown>,
+          options: { cwd?: string } = {},
+        ): string[] {
+          const env = installFakeNpx("");
+          const output = runWithTmp(
+            FORMAT_AND_LINT,
+            { conversation_id: "scope", ...input },
+            env,
+            options.cwd,
+          );
+          expect(output).toEqual({});
+          // Whatever the file is, the conversation is still marked as edited
+          expect(existsSync(markerFile("scope"))).toBe(true);
+          return existsSync(npxLog)
+            ? readFileSync(npxLog, "utf8").trim().split("\n")
+            : [];
+        }
+
+        it.each([
+          ["an absolute path outside the workspace", () => "/etc/hosts.json"],
+          ["an absolute path in a sibling folder", () => join(outside, "a.ts")],
+          [
+            "a sibling folder whose name starts with the workspace name",
+            () => join(root, "workspace-evil", "a.ts"),
+          ],
+          ["a relative path that climbs out", () => "../outside/a.ts"],
+          ["a path that climbs out after going in", () => "src/../../a.ts"],
+          ["the workspace's parent folder", () => root],
+        ])("skips Prettier and ESLint for %s", (_label, filePath) => {
+          expect(
+            npxCalls({
+              file_path: filePath(),
+              workspace_roots: [workspace],
+            }),
+          ).toEqual([]);
+        });
+
+        it("skips a symlink inside the workspace that points outside it", () => {
+          const target = join(outside, "secret.ts");
+          writeFileSync(target, "");
+          symlinkSync(target, join(workspace, "link.ts"));
+
+          expect(
+            npxCalls({
+              file_path: join(workspace, "link.ts"),
+              workspace_roots: [workspace],
+            }),
+          ).toEqual([]);
+        });
+
+        it("skips a file inside a symlinked folder that points outside", () => {
+          symlinkSync(outside, join(workspace, "linked-dir"));
+
+          expect(
+            npxCalls({
+              file_path: "linked-dir/a.ts",
+              workspace_roots: [workspace],
+            }),
+          ).toEqual([]);
+        });
+
+        it.each([
+          ["a relative path", "src/a.ts"],
+          ["a relative path with ./", "./src/a.ts"],
+          ["a relative path that goes up and back in", "src/../src/a.ts"],
+        ])("runs both for %s inside the workspace", (_label, filePath) => {
+          expect(
+            npxCalls({ file_path: filePath, workspace_roots: [workspace] }),
+          ).toEqual([
+            `--no-install prettier --write ${filePath}`,
+            `--no-install eslint --fix ${filePath}`,
+          ]);
+        });
+
+        it("runs both for an absolute path inside the workspace", () => {
+          const filePath = join(workspace, "src", "a.ts");
+
+          expect(
+            npxCalls({ file_path: filePath, workspace_roots: [workspace] }),
+          ).toEqual([
+            `--no-install prettier --write ${filePath}`,
+            `--no-install eslint --fix ${filePath}`,
+          ]);
+        });
+
+        it("runs for a file inside the workspace even when the workspace path goes through a symlink", () => {
+          const alias = join(root, "alias");
+          symlinkSync(workspace, alias);
+          const filePath = join(workspace, "src", "a.ts");
+
+          expect(
+            npxCalls({ file_path: filePath, workspace_roots: [alias] }),
+          ).toHaveLength(2);
+        });
+
+        it("runs for a symlink inside the workspace that points to another file inside it", () => {
+          writeFileSync(join(workspace, "real.ts"), "");
+          symlinkSync(join(workspace, "real.ts"), join(workspace, "link.ts"));
+
+          expect(
+            npxCalls({ file_path: "link.ts", workspace_roots: [workspace] }),
+          ).toHaveLength(2);
+        });
+
+        it("only trusts the first workspace root", () => {
+          expect(
+            npxCalls({
+              file_path: join(outside, "a.ts"),
+              workspace_roots: [workspace, outside],
+            }),
+          ).toEqual([]);
+        });
+
+        it("uses the current folder when workspace_roots is missing", () => {
+          expect(
+            npxCalls({ file_path: "src/a.ts" }, { cwd: workspace }),
+          ).toHaveLength(2);
+        });
+
+        it("skips a file outside the current folder when workspace_roots is missing", () => {
+          expect(
+            npxCalls({ file_path: join(outside, "a.ts") }, { cwd: workspace }),
+          ).toEqual([]);
+        });
+
+        it("uses the current folder when workspace_roots is empty", () => {
+          expect(
+            npxCalls(
+              { file_path: "src/a.ts", workspace_roots: [] },
+              { cwd: workspace },
+            ),
+          ).toHaveLength(2);
+        });
+
+        it("runs Prettier only for a .md file inside the workspace", () => {
+          expect(
+            npxCalls({
+              file_path: "docs/a.md",
+              workspace_roots: [workspace],
+            }),
+          ).toEqual(["--no-install prettier --write docs/a.md"]);
+        });
+
+        it.each([5, {}, ["a.ts"], true])(
+          "ignores a file_path that is not a string (%j) but still writes the marker",
+          (filePath) => {
+            expect(
+              npxCalls({ file_path: filePath, workspace_roots: [workspace] }),
+            ).toEqual([]);
+          },
+        );
       });
 
       it("never blocks the agent when npx fails", () => {

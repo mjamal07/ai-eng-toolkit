@@ -114,6 +114,10 @@ Blank values use the defaults. An invalid value stops the server at startup with
 
 - `list_todos` returns at most `limit` todos (1 to 50, default 20) and `list_users` at most 50 users, even if the API ignores the limit.
 - Users have `id`, `name` and `username` only. Email is removed.
+- Replies over 1 MB are rejected, and every title, name and username in a reply is capped at 1000 characters. Both give `INVALID_RESPONSE`.
+- Redirects are never followed (`UPSTREAM_ERROR`, "redirects are not followed").
+- After a timeout or network error on a write, the error says the write "may or may not have happened; check with a read tool before retrying".
+- An empty reply (such as `204`) to a write counts as success.
 - Worst-case read time is 3 attempts × timeout + 6 s of waiting (2 waits of up to 3 s): 36 s at the default 10 s timeout, 96 s at the 30 s maximum. The timeout also covers reading the response body. Writes are tried once.
 
 ### `.cursor/mcp.json`
@@ -194,18 +198,31 @@ JSONPlaceholder simulates writes, so nothing is saved.
 
 ## 10. Safety model
 
-Four locks on MCP writes:
+Four checks on MCP writes, three of them independent:
 
 1. Write tools are hidden unless `ALLOW_WRITES=true`.
 2. The API client also refuses writes when writes are off.
 3. A human approves, if Run Mode is Allowlist.
 4. `delete_todo` needs `confirm: true`. This only prevents accidents: the agent can set it itself.
 
-Hooks fail closed where it matters. If `block-dangerous.mjs` breaks or cannot read its input, shell commands are blocked. If `confirm-writes.mjs` cannot read its input, it asks.
+- **Locks 1 and 2 share `ALLOW_WRITES`.** They guard against a bug, not against a changed setting: turning `ALLOW_WRITES` on opens both. That is why it is four checks but three independent ones.
+- **Lock 3 needs the server to be named `tasks`.** `confirm-writes.mjs` matches that name. Under any other name the hook gives no opinion, and only Run Mode is left.
+
+Hooks fail closed where it matters. `.cursor/hooks.json` sets `failClosed: true` on both pre-execution hooks. If `block-dangerous.mjs` breaks or cannot read its input, shell commands are blocked. If `confirm-writes.mjs` breaks, MCP tool calls are blocked (from every server); if it only cannot read its input, it asks.
 
 Hooks never pre-approve. They only send `deny`, `ask` or `{}` (no opinion), never `allow`, so Cursor's own approvals still decide everything the hooks don't object to. `confirm-writes.mjs` asks only for the `tasks` server's `create_todo`, `update_todo` and `delete_todo`.
 
+`block-dangerous.mjs` also sees commands behind a path or a quote (`/bin/rm`, `"rm"`) and inside `bash -c` or `sh -c`. It does not deny `git push --force-with-lease` (still asks, like every push) or `git clean` with `-n`. It asks, rather than denies, for `git checkout -- .`, `git restore .`, `git branch -D` and `find ... -delete`.
+
+`format-and-lint.mjs` runs Prettier and ESLint only on files inside the workspace root (`workspace_roots[0]`, else the current folder). Other paths are skipped, but the edit marker is still written.
+
 The stop hook skips aborted or errored runs, and kills any check that runs longer than 120 s. If checks still fail on the last retry, it tells the agent to stop fixing and tell you which checks fail.
+
+**What the hooks do not cover.**
+
+- They don't gate file writes or reads.
+- They don't gate the tools of MCP servers other than `tasks`: only Run Mode and Cursor's approvals decide those.
+- The stop hook runs the project's own scripts (`npm run typecheck`, `lint` and `test`) without asking, so use the kit only in repositories you trust.
 
 Details for every rule, command, hook and tool: [docs/HARNESS.md](docs/HARNESS.md).
 
@@ -214,6 +231,7 @@ Every MCP error code and how failures and retries behave: [MCP errors and failur
 MCP server notes (details in [docs/HARNESS.md](docs/HARNESS.md#mcp-server-security-notes)):
 
 - `WRITE_DISABLED` is defence in depth. It can't be reached through MCP while the write tools are hidden, so it is tested at the API-client level.
+- Input that fails the MCP SDK's own validation comes back as `isError` with text like `MCP error -32602: Input validation error: ...`. `-32602` is the JSON-RPC code for invalid params; it is not one of the server's own error codes.
 - `delete_todo`'s result is built locally (`{ deleted: true, id }`), and write titles are trimmed.
 - There are no per-user permissions: any `userId` is accepted. A real API would need authentication and per-user checks.
 - Upstream text (todo titles, user names) is untrusted and reaches the agent, including through allowlisted read tools. That is a prompt-injection risk. Tool descriptions tell the agent to treat it as data, but that is only a hint.
@@ -238,13 +256,15 @@ npm run format
 
 CI runs `npm run format:check` on every PR.
 
-**A hook fails with "command not found".** Hooks run with Node and npm, so Cursor can't see Node on its PATH. Start Cursor from a terminal or use the full path to node.
+**A hook fails with "command not found".** Hooks run with Node and npm, so Cursor can't see Node on its PATH. Start Cursor from a terminal or use the full path to node. Because both pre-execution hooks fail closed, a hook that can't start blocks every shell command, or every MCP tool call, until it is fixed.
 
 **Checks didn't run when the agent finished.** The stop hook only runs after the agent edited files in that conversation.
 
 ## 12. Known limitations
 
-- The block list is best effort. It can be worked around (e.g. `rm -r` alone, a command built from variables, a command hidden in a script) and it can give false positives on commands that only mention a pattern (e.g. `echo "rm -r -f"`, or a commit message containing `DROP TABLE`). The agent is told not to retry with another command.
+- Hooks don't gate file writes or reads, or other MCP servers. The stop hook runs the project's own scripts, so use the kit only in trusted repositories.
+- Locks 1 and 2 share `ALLOW_WRITES`, and lock 3 only works while the MCP server is named `tasks`; see [section 10](#10-safety-model).
+- The block list is best effort. It can be worked around (e.g. `rm -r` alone, a command built from variables, a command hidden in a script, `git push origin +main`) and it can give false positives on commands that only mention a pattern (e.g. `echo "rm -r -f"`, or a commit message containing `DROP TABLE`). The agent is told not to retry with another command.
 - JSONPlaceholder simulates writes: create, update and delete return realistic responses, but nothing is saved.
 - Hooks never log payloads, because they can contain the user's email and full commands.
 - Edits made through shell commands (e.g. `sed -i`, `echo > file`) skip the stop hook, so the checks may not run. CI is the backstop.

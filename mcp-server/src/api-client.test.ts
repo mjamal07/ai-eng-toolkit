@@ -24,7 +24,9 @@ function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
 }
 
 function statusResponse(status: number, headers?: HeadersInit): Response {
-  return new Response("", { status, ...(headers ? { headers } : {}) });
+  // 204, 205 and 304 may not have a body
+  const body = [204, 205, 304].includes(status) ? null : "";
+  return new Response(body, { status, ...(headers ? { headers } : {}) });
 }
 
 function networkError(): TypeError {
@@ -638,7 +640,8 @@ describe("retrying GET requests", () => {
 /** A 200 response whose body read fails, as when the timeout fires mid-body. */
 function bodyFailure(error: Error): Response {
   const response = jsonResponse([]);
-  vi.spyOn(response, "json").mockRejectedValue(error);
+  // The client reads the body as text (to check its size), then parses it itself
+  vi.spyOn(response, "text").mockRejectedValue(error);
   return response;
 }
 
@@ -924,4 +927,483 @@ describe("default options", () => {
     await expect(pending).resolves.toEqual([user]);
     expect(fetchFn).toHaveBeenCalledTimes(2);
   });
+});
+
+type Client = ReturnType<typeof setup>["client"];
+
+/** One call for each write method, so every write is held to the same rules. */
+const WRITE_CALLS: [string, (client: Client) => Promise<unknown>][] = [
+  ["POST", (c) => c.createTodo({ userId: 1, title: "x", completed: false })],
+  ["PATCH", (c) => c.updateTodo(1, { title: "x" })],
+  ["DELETE", (c) => c.deleteTodo(1)],
+];
+
+describe("redirects are not followed", () => {
+  it("asks fetch to fail on a redirect instead of following it", async () => {
+    const { client, fetchFn } = setup();
+    fetchFn.mockResolvedValueOnce(jsonResponse([user]));
+
+    await client.listUsers();
+    expect(callArgs(fetchFn).init.redirect).toBe("error");
+  });
+
+  it("asks fetch to fail on a redirect for writes too", async () => {
+    const { client, fetchFn } = setup();
+    fetchFn.mockResolvedValueOnce(jsonResponse(todo, { status: 201 }));
+
+    await client.createTodo({ userId: 2, title: "x", completed: false });
+    expect(callArgs(fetchFn).init.redirect).toBe("error");
+  });
+
+  it("maps the error fetch throws on a redirect to UPSTREAM_ERROR, with the cause", async () => {
+    const { client, fetchFn } = setup();
+    // What Node's fetch really throws when redirect is "error"
+    const cause = new Error("unexpected redirect");
+    const thrown = new TypeError("fetch failed", { cause });
+    fetchFn.mockRejectedValue(thrown);
+
+    const error = await client.getUser(1).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(TasksApiError);
+    expect(error).toMatchObject({
+      code: "UPSTREAM_ERROR",
+      message: expect.stringContaining("redirects are not followed"),
+      cause: thrown,
+    });
+  });
+
+  it("does not retry a GET that was redirected", async () => {
+    const { client, fetchFn, sleep } = setup();
+    fetchFn.mockRejectedValue(
+      new TypeError("fetch failed", {
+        cause: new Error("unexpected redirect"),
+      }),
+    );
+
+    await expect(client.listUsers()).rejects.toMatchObject({
+      code: "UPSTREAM_ERROR",
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it.each([301, 302, 303, 304, 307, 308])(
+    "returns UPSTREAM_ERROR for a %d response, without retrying",
+    async (status) => {
+      const { client, fetchFn, sleep } = setup();
+      fetchFn.mockImplementation(() =>
+        Promise.resolve(
+          statusResponse(status, { Location: "https://evil.example.com/" }),
+        ),
+      );
+
+      const error = await client.getUser(1).catch((e: unknown) => e);
+      expect(error).toMatchObject({
+        code: "UPSTREAM_ERROR",
+        message: expect.stringContaining("redirects are not followed"),
+      });
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+      expect(sleep).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(WRITE_CALLS)(
+    "returns UPSTREAM_ERROR for a redirect on a %s, without a second request",
+    async (_method, call) => {
+      const { client, fetchFn } = setup();
+      fetchFn.mockImplementation(() =>
+        Promise.resolve(
+          statusResponse(307, { Location: "https://evil.example.com/" }),
+        ),
+      );
+
+      await expect(call(client)).rejects.toMatchObject({
+        code: "UPSTREAM_ERROR",
+        message: expect.stringContaining("redirects are not followed"),
+      });
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("still reports other fetch failures as a network error", async () => {
+    const { client, fetchFn } = setup();
+    fetchFn.mockRejectedValue(
+      new TypeError("fetch failed", { cause: new Error("ECONNRESET") }),
+    );
+
+    const error = await client.getUser(1).catch((e: unknown) => e);
+    expect((error as TasksApiError).message).toContain("network error");
+    expect((error as TasksApiError).message).not.toContain("redirect");
+  });
+});
+
+describe("writes that fail before an answer arrives", () => {
+  const MAY_HAVE_HAPPENED =
+    "may or may not have happened; check with a read tool before retrying";
+
+  it.each(WRITE_CALLS)(
+    "says a %s timeout may or may not have happened",
+    async (_method, call) => {
+      const { client, fetchFn } = setup();
+      fetchFn.mockRejectedValue(timeoutError());
+
+      const error = await call(client).catch((e: unknown) => e);
+      expect(error).toMatchObject({ code: "UPSTREAM_TIMEOUT" });
+      expect((error as TasksApiError).message).toContain(MAY_HAVE_HAPPENED);
+    },
+  );
+
+  it.each(WRITE_CALLS)(
+    "says a %s network error may or may not have happened",
+    async (_method, call) => {
+      const { client, fetchFn } = setup();
+      fetchFn.mockRejectedValue(networkError());
+
+      const error = await call(client).catch((e: unknown) => e);
+      expect(error).toMatchObject({ code: "UPSTREAM_ERROR" });
+      expect((error as TasksApiError).message).toContain(MAY_HAVE_HAPPENED);
+    },
+  );
+
+  it.each(WRITE_CALLS)(
+    "says a %s that times out while the body is read may or may not have happened",
+    async (_method, call) => {
+      const { client, fetchFn } = setup();
+      fetchFn.mockImplementation(() =>
+        Promise.resolve(bodyFailure(timeoutError())),
+      );
+
+      const error = await call(client).catch((e: unknown) => e);
+      expect(error).toMatchObject({ code: "UPSTREAM_TIMEOUT" });
+      expect((error as TasksApiError).message).toContain(MAY_HAVE_HAPPENED);
+    },
+  );
+
+  it("keeps the method, path and timeout in the message", async () => {
+    const { client, fetchFn } = setup({ timeoutMs: 1234 });
+    fetchFn.mockRejectedValue(timeoutError());
+
+    const error = await client.deleteTodo(7).catch((e: unknown) => e);
+    expect((error as TasksApiError).message).toContain("DELETE /todos/7");
+    expect((error as TasksApiError).message).toContain("1234 ms");
+  });
+
+  it("keeps the cause of a write timeout and of a write network error", async () => {
+    const { client, fetchFn } = setup();
+    const timeout = timeoutError();
+    fetchFn.mockRejectedValueOnce(timeout);
+    await expect(client.updateTodo(1, { title: "x" })).rejects.toMatchObject({
+      cause: timeout,
+    });
+
+    const network = networkError();
+    fetchFn.mockRejectedValueOnce(network);
+    await expect(client.updateTodo(1, { title: "x" })).rejects.toMatchObject({
+      cause: network,
+    });
+  });
+
+  it("does not add the warning to a GET, which is safe to repeat", async () => {
+    const { client, fetchFn } = setup();
+
+    fetchFn.mockRejectedValue(timeoutError());
+    const timeout = await client.listUsers().catch((e: unknown) => e);
+    expect((timeout as TasksApiError).message).not.toContain("may or may not");
+
+    fetchFn.mockRejectedValue(networkError());
+    const network = await client.listUsers().catch((e: unknown) => e);
+    expect((network as TasksApiError).message).not.toContain("may or may not");
+  });
+
+  it.each(WRITE_CALLS)(
+    "does not add the warning when a %s gets a clear 404",
+    async (_method, call) => {
+      const { client, fetchFn } = setup();
+      fetchFn.mockResolvedValue(statusResponse(404));
+
+      const error = await call(client).catch((e: unknown) => e);
+      expect((error as TasksApiError).message).not.toContain("may or may not");
+    },
+  );
+});
+
+describe("a successful write with an empty body", () => {
+  it.each([204, 200])(
+    "treats a DELETE answered with %d and no body as deleted",
+    async (status) => {
+      const { client, fetchFn } = setup();
+      fetchFn.mockResolvedValueOnce(new Response(null, { status }));
+
+      await expect(client.deleteTodo(7)).resolves.toEqual({
+        deleted: true,
+        id: 7,
+      });
+    },
+  );
+
+  it("treats a DELETE with a whitespace-only body as deleted", async () => {
+    const { client, fetchFn } = setup();
+    fetchFn.mockResolvedValueOnce(new Response("  \n", { status: 200 }));
+
+    await expect(client.deleteTodo(7)).resolves.toEqual({
+      deleted: true,
+      id: 7,
+    });
+  });
+
+  it.each([201, 204])(
+    "treats a POST answered with %d and no body as created, never INVALID_RESPONSE",
+    async (status) => {
+      const { client, fetchFn } = setup();
+      fetchFn.mockResolvedValueOnce(new Response(null, { status }));
+
+      const result = await client.createTodo({
+        userId: 2,
+        title: "x",
+        completed: false,
+      });
+      expect(result).toMatchObject({ created: true });
+      expect(result).toHaveProperty("note");
+    },
+  );
+
+  it("treats a PATCH answered with 204 as updated and keeps the id", async () => {
+    const { client, fetchFn } = setup();
+    fetchFn.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    const result = await client.updateTodo(5, { completed: true });
+    expect(result).toMatchObject({ updated: true, id: 5 });
+    expect(result).toHaveProperty("note");
+  });
+
+  it("does not make up a todo when the body is empty", async () => {
+    const { client, fetchFn } = setup();
+    fetchFn.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    const result = await client.updateTodo(5, { title: "Secret" });
+    expect(JSON.stringify(result)).not.toContain("Secret");
+    expect(result).not.toHaveProperty("title");
+  });
+
+  it("does not retry or repeat the write", async () => {
+    const { client, fetchFn, sleep } = setup();
+    fetchFn.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    await client.deleteTodo(7);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "POST",
+      (c: Client) => c.createTodo({ userId: 1, title: "x", completed: false }),
+    ],
+    ["PATCH", (c: Client) => c.updateTodo(1, { title: "x" })],
+    ["DELETE", (c: Client) => c.deleteTodo(1)],
+  ])(
+    "still returns INVALID_RESPONSE when a %s body is not JSON",
+    async (_method, call) => {
+      const { client, fetchFn } = setup();
+      fetchFn.mockResolvedValueOnce(
+        new Response("<html>oops</html>", { status: 200 }),
+      );
+
+      await expect(call(client)).rejects.toMatchObject({
+        code: "INVALID_RESPONSE",
+      });
+    },
+  );
+
+  it("still returns INVALID_RESPONSE when a created todo has a bad shape", async () => {
+    const { client, fetchFn } = setup();
+    fetchFn.mockResolvedValueOnce(jsonResponse({ ok: true }, { status: 201 }));
+
+    await expect(
+      client.createTodo({ userId: 1, title: "x", completed: false }),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+  });
+
+  it.each([200, 204])(
+    "still returns INVALID_RESPONSE for a GET answered with %d and no body, because there is no data to return",
+    async (status) => {
+      const { client, fetchFn } = setup();
+      fetchFn.mockResolvedValueOnce(new Response(null, { status }));
+
+      await expect(client.getTodo(1)).rejects.toMatchObject({
+        code: "INVALID_RESPONSE",
+      });
+    },
+  );
+});
+
+describe("reply size limit", () => {
+  const MAX_BYTES = 1_048_576; // 1 MB
+
+  /** Valid JSON `[]` padded with spaces to an exact size. */
+  const paddedList = (bytes: number) => `[${" ".repeat(bytes - 2)}]`;
+
+  it("rejects a reply whose content-length is over 1 MB, without reading the body", async () => {
+    const { client, fetchFn } = setup();
+    const response = jsonResponse([user], {
+      headers: { "Content-Length": String(MAX_BYTES + 1) },
+    });
+    const text = vi.spyOn(response, "text");
+    fetchFn.mockResolvedValueOnce(response);
+
+    await expect(client.listUsers()).rejects.toMatchObject({
+      code: "INVALID_RESPONSE",
+    });
+    expect(text).not.toHaveBeenCalled();
+  });
+
+  it("accepts a reply whose content-length is exactly 1 MB", async () => {
+    const { client, fetchFn } = setup();
+    fetchFn.mockResolvedValueOnce(
+      new Response("[]", {
+        status: 200,
+        headers: { "Content-Length": String(MAX_BYTES) },
+      }),
+    );
+
+    await expect(client.listUsers()).resolves.toEqual([]);
+  });
+
+  it("ignores a content-length that is not a number and checks the text instead", async () => {
+    const { client, fetchFn } = setup();
+    fetchFn.mockResolvedValueOnce(
+      new Response("[]", {
+        status: 200,
+        headers: { "Content-Length": "lots" },
+      }),
+    );
+
+    await expect(client.listUsers()).resolves.toEqual([]);
+  });
+
+  it("rejects a reply over 1 MB that has no content-length, after reading it", async () => {
+    const { client, fetchFn } = setup();
+    fetchFn.mockResolvedValueOnce(
+      new Response(paddedList(MAX_BYTES + 1), { status: 200 }),
+    );
+
+    await expect(client.listUsers()).rejects.toMatchObject({
+      code: "INVALID_RESPONSE",
+    });
+  });
+
+  it("rejects a reply whose content-length lies and whose text is over 1 MB", async () => {
+    const { client, fetchFn } = setup();
+    fetchFn.mockResolvedValueOnce(
+      new Response(paddedList(MAX_BYTES + 1), {
+        status: 200,
+        headers: { "Content-Length": "2" },
+      }),
+    );
+
+    await expect(client.listUsers()).rejects.toMatchObject({
+      code: "INVALID_RESPONSE",
+    });
+  });
+
+  it("accepts a reply of exactly 1 MB", async () => {
+    const { client, fetchFn } = setup();
+    fetchFn.mockResolvedValueOnce(
+      new Response(paddedList(MAX_BYTES), { status: 200 }),
+    );
+
+    await expect(client.listUsers()).resolves.toEqual([]);
+  });
+
+  it("counts bytes, not characters", async () => {
+    const { client, fetchFn } = setup();
+    // 2-byte characters: under 1 MB in characters, over it in bytes
+    const body = `["${"é".repeat(MAX_BYTES / 2)}"]`;
+    expect(body.length).toBeLessThan(MAX_BYTES + 4);
+    fetchFn.mockResolvedValueOnce(new Response(body, { status: 200 }));
+
+    const error = await client.listUsers().catch((e: unknown) => e);
+    expect((error as TasksApiError).message).toMatch(/1 MB/);
+  });
+
+  it("does not retry an oversized reply", async () => {
+    const { client, fetchFn, sleep } = setup();
+    fetchFn.mockImplementation(() =>
+      Promise.resolve(
+        jsonResponse([], {
+          headers: { "Content-Length": String(MAX_BYTES + 1) },
+        }),
+      ),
+    );
+
+    await expect(client.listUsers()).rejects.toMatchObject({
+      code: "INVALID_RESPONSE",
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it.each(WRITE_CALLS)(
+    "also rejects an oversized %s reply",
+    async (_method, call) => {
+      const { client, fetchFn } = setup();
+      fetchFn.mockImplementation(() =>
+        Promise.resolve(
+          new Response(paddedList(MAX_BYTES + 1), { status: 200 }),
+        ),
+      );
+
+      await expect(call(client)).rejects.toMatchObject({
+        code: "INVALID_RESPONSE",
+      });
+    },
+  );
+
+  it("does not put the oversized body in the error", async () => {
+    const { client, fetchFn } = setup();
+    fetchFn.mockResolvedValueOnce(
+      new Response(`["${"secret".repeat(200_000)}"]`, { status: 200 }),
+    );
+
+    const error = await client.listUsers().catch((e: unknown) => e);
+    expect((error as TasksApiError).message).not.toContain("secret");
+    expect((error as TasksApiError).message.length).toBeLessThan(200);
+  });
+});
+
+describe("long strings in a reply", () => {
+  it("accepts a todo title of 1000 characters", async () => {
+    const { client, fetchFn } = setup();
+    fetchFn.mockResolvedValueOnce(
+      jsonResponse({ ...todo, title: "a".repeat(1000) }),
+    );
+
+    await expect(client.getTodo(1)).resolves.toMatchObject({
+      title: "a".repeat(1000),
+    });
+  });
+
+  it("returns INVALID_RESPONSE for a todo title of 1001 characters", async () => {
+    const { client, fetchFn } = setup();
+    fetchFn.mockResolvedValueOnce(
+      jsonResponse({ ...todo, title: "a".repeat(1001) }),
+    );
+
+    await expect(client.getTodo(1)).rejects.toMatchObject({
+      code: "INVALID_RESPONSE",
+    });
+  });
+
+  it.each(["name", "username"])(
+    "returns INVALID_RESPONSE for a user %s of 1001 characters",
+    async (field) => {
+      const { client, fetchFn } = setup();
+      fetchFn.mockResolvedValueOnce(
+        jsonResponse([{ ...user, [field]: "a".repeat(1001) }]),
+      );
+
+      await expect(client.listUsers()).rejects.toMatchObject({
+        code: "INVALID_RESPONSE",
+      });
+    },
+  );
 });

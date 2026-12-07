@@ -20,8 +20,31 @@ const MAX_ATTEMPTS = 3;
 const BASE_BACKOFF_MS = 300;
 const MAX_BACKOFF_MS = 3000;
 const MAX_USERS = 50;
+const MAX_REPLY_BYTES = 1024 * 1024; // 1 MB
 
 type Method = "GET" | "POST" | "PATCH" | "DELETE";
+
+// A write may have reached the server even though no answer came back
+const WRITE_MAY_HAVE_HAPPENED =
+  "the write may or may not have happened; check with a read tool before retrying";
+
+// Returned by request() when the server sent no body at all (e.g. 204)
+const EMPTY = Symbol("empty reply");
+
+export interface CreatedWithoutBody {
+  created: true;
+  note: string;
+}
+
+export interface UpdatedWithoutBody {
+  updated: true;
+  id: number;
+  note: string;
+}
+
+// Built locally. Upstream text never goes into these results.
+const NO_BODY_NOTE =
+  "The API accepted the write but sent no data back. Use a read tool to see the result.";
 
 // MCP stdio servers must never write to stdout, so all logs go to stderr
 const stderrLogger: Logger = {
@@ -54,15 +77,36 @@ export function createApiClient(options: ApiClientOptions) {
     );
   }
 
+  function isRedirectError(err: unknown): boolean {
+    if (!(err instanceof Error)) return false;
+    // Node's fetch throws TypeError("fetch failed") whose cause says "unexpected redirect"
+    const cause = err.cause instanceof Error ? err.cause.message : "";
+    return /redirect/i.test(`${err.message} ${cause}`);
+  }
+
+  function redirectError(cause?: unknown): TasksApiError {
+    return new TasksApiError("UPSTREAM_ERROR", "redirects are not followed", {
+      cause,
+    });
+  }
+
   function timeoutError(
     method: Method,
     path: string,
     cause: unknown,
   ): TasksApiError {
+    const warning = method === "GET" ? "" : `; ${WRITE_MAY_HAVE_HAPPENED}`;
     return new TasksApiError(
       "UPSTREAM_TIMEOUT",
-      `${method} ${path} timed out after ${config.timeoutMs} ms`,
+      `${method} ${path} timed out after ${config.timeoutMs} ms${warning}`,
       { cause },
+    );
+  }
+
+  function tooLargeError(path: string): TasksApiError {
+    return new TasksApiError(
+      "INVALID_RESPONSE",
+      `${path} reply is larger than 1 MB`,
     );
   }
 
@@ -86,7 +130,7 @@ export function createApiClient(options: ApiClientOptions) {
     path: string,
     schema: z.ZodType<T>,
     body?: unknown,
-  ): Promise<T> {
+  ): Promise<T | typeof EMPTY> {
     const url = `${baseUrl}${path}`;
     const canRetry = method === "GET"; // never retry writes: it could duplicate them
 
@@ -96,10 +140,13 @@ export function createApiClient(options: ApiClientOptions) {
         response = await fetchFn(url, {
           method,
           headers: { "Content-Type": "application/json" },
+          // A redirect could send the request (and a write) somewhere else
+          redirect: "error",
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
           signal: AbortSignal.timeout(config.timeoutMs),
         });
       } catch (err: unknown) {
+        if (isRedirectError(err)) throw redirectError(err);
         if (canRetry && attempt < MAX_ATTEMPTS) {
           await backoff(attempt, null);
           continue;
@@ -107,11 +154,14 @@ export function createApiClient(options: ApiClientOptions) {
         if (isTimeoutError(err)) throw timeoutError(method, path, err);
         throw new TasksApiError(
           "UPSTREAM_ERROR",
-          `${method} ${path} failed: network error`,
+          `${method} ${path} failed: network error${canRetry ? "" : `; ${WRITE_MAY_HAVE_HAPPENED}`}`,
           { cause: err },
         );
       }
 
+      if (response.status >= 300 && response.status < 400) {
+        throw redirectError();
+      }
       if (response.status === 404) {
         throw new TasksApiError("NOT_FOUND", `${path} was not found`);
       }
@@ -132,9 +182,15 @@ export function createApiClient(options: ApiClientOptions) {
         );
       }
 
-      let json: unknown;
+      // Refuse a huge reply before reading it, when the server says how big it is
+      const declaredBytes = Number(response.headers.get("content-length"));
+      if (Number.isFinite(declaredBytes) && declaredBytes > MAX_REPLY_BYTES) {
+        throw tooLargeError(path);
+      }
+
+      let text: string;
       try {
-        json = await response.json();
+        text = await response.text();
       } catch (err: unknown) {
         // The timeout also covers reading the body, so it can fire here
         if (isTimeoutError(err)) {
@@ -144,6 +200,23 @@ export function createApiClient(options: ApiClientOptions) {
           }
           throw timeoutError(method, path, err);
         }
+        throw new TasksApiError(
+          "INVALID_RESPONSE",
+          `${path} reply could not be read`,
+          { cause: err },
+        );
+      }
+
+      // The header can be missing or wrong, so check what was actually read
+      if (Buffer.byteLength(text) > MAX_REPLY_BYTES) {
+        throw tooLargeError(path);
+      }
+      if (text.trim() === "") return EMPTY;
+
+      let json: unknown;
+      try {
+        json = JSON.parse(text);
+      } catch (err: unknown) {
         throw new TasksApiError(
           "INVALID_RESPONSE",
           `${path} did not return JSON`,
@@ -162,15 +235,23 @@ export function createApiClient(options: ApiClientOptions) {
     }
   }
 
+  /** A read has to return data, so an empty reply is an error. */
+  async function read<T>(path: string, schema: z.ZodType<T>): Promise<T> {
+    const result = await request("GET", path, schema);
+    if (result === EMPTY) {
+      throw new TasksApiError("INVALID_RESPONSE", `${path} returned no data`);
+    }
+    return result;
+  }
+
   return {
     // Never return more than MAX_USERS, whatever the server sends
     listUsers: async (): Promise<User[]> => {
-      const users = await request("GET", "/users", z.array(UserSchema));
+      const users = await read("/users", z.array(UserSchema));
       return users.slice(0, MAX_USERS);
     },
 
-    getUser: (id: number): Promise<User> =>
-      request("GET", `/users/${id}`, UserSchema),
+    getUser: (id: number): Promise<User> => read(`/users/${id}`, UserSchema),
 
     // Slices to `limit` because the server may ignore _limit
     listTodos: async (filter: {
@@ -183,32 +264,35 @@ export function createApiClient(options: ApiClientOptions) {
         params.set("userId", String(filter.userId));
       if (filter.completed !== undefined)
         params.set("completed", String(filter.completed));
-      const todos = await request(
-        "GET",
+      const todos = await read(
         `/todos?${params.toString()}`,
         z.array(TodoSchema),
       );
       return todos.slice(0, filter.limit);
     },
 
-    getTodo: (id: number): Promise<Todo> =>
-      request("GET", `/todos/${id}`, TodoSchema),
+    getTodo: (id: number): Promise<Todo> => read(`/todos/${id}`, TodoSchema),
 
     createTodo: (input: {
       userId: number;
       title: string;
       completed: boolean;
-    }): Promise<Todo> => {
+    }): Promise<Todo | CreatedWithoutBody> => {
       assertWritesAllowed();
-      return request("POST", "/todos", TodoSchema, input);
+      return request("POST", "/todos", TodoSchema, input).then((result) =>
+        result === EMPTY ? { created: true, note: NO_BODY_NOTE } : result,
+      );
     },
 
     updateTodo: (
       id: number,
       changes: { title?: string | undefined; completed?: boolean | undefined },
-    ): Promise<Todo> => {
+    ): Promise<Todo | UpdatedWithoutBody> => {
       assertWritesAllowed();
-      return request("PATCH", `/todos/${id}`, TodoSchema, changes);
+      return request("PATCH", `/todos/${id}`, TodoSchema, changes).then(
+        (result) =>
+          result === EMPTY ? { updated: true, id, note: NO_BODY_NOTE } : result,
+      );
     },
 
     deleteTodo: async (id: number): Promise<{ deleted: true; id: number }> => {

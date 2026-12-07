@@ -118,7 +118,7 @@ export function createTasksServer({
       "create_todo",
       {
         title: "Create todo",
-        description: `WRITE. Creates a todo for a user. Note: JSONPlaceholder simulates writes, so nothing is saved. ${UNTRUSTED_NOTE}`,
+        description: `WRITE. Creates a todo for a user. ${UNTRUSTED_NOTE}`,
         inputSchema: createTodoShape,
         annotations: {
           readOnlyHint: false,

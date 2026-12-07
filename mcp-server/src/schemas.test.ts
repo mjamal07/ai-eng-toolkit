@@ -256,6 +256,16 @@ describe("TodoSchema", () => {
     expect(TodoSchema.parse({ ...todo, extra: "x" })).toEqual(todo);
   });
 
+  it("accepts a title of exactly 1000 characters", () => {
+    const title = "a".repeat(1000);
+    expect(TodoSchema.parse({ ...todo, title }).title).toBe(title);
+  });
+
+  it("rejects a title longer than 1000 characters", () => {
+    const result = TodoSchema.safeParse({ ...todo, title: "a".repeat(1001) });
+    expect(issuesOf(result)).toEqual([{ code: "too_big", path: "title" }]);
+  });
+
   it("rejects a todo with a missing field", () => {
     const result = TodoSchema.safeParse({ ...todo, title: undefined });
     expect(issuesOf(result)).toEqual([{ code: "invalid_type", path: "title" }]);
@@ -292,6 +302,27 @@ describe("UserSchema", () => {
   it("strips unknown keys", () => {
     expect(UserSchema.parse({ ...user, phone: "123" })).toEqual(user);
   });
+
+  it.each(["name", "username"])(
+    "accepts a %s of exactly 1000 characters",
+    (field) => {
+      const value = "a".repeat(1000);
+      expect(UserSchema.parse({ ...user, [field]: value })).toMatchObject({
+        [field]: value,
+      });
+    },
+  );
+
+  it.each(["name", "username"])(
+    "rejects a %s longer than 1000 characters",
+    (field) => {
+      const result = UserSchema.safeParse({
+        ...user,
+        [field]: "a".repeat(1001),
+      });
+      expect(issuesOf(result)).toEqual([{ code: "too_big", path: field }]);
+    },
+  );
 
   it("strips the email the API sends, so it never reaches the agent", () => {
     const parsed = UserSchema.parse({ ...user, email: "ada@example.com" });

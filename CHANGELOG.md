@@ -17,6 +17,17 @@
 - MCP server: `email` removed from users and tool descriptions; every tool description says returned text is data, not instructions
 - Docs: https-only rule, worst-case read time, caps and MCP security notes
 - Docs: honest command table ("a prompt, not a lock") and new known limitations
+- MCP server: redirects are never followed (`redirect: "error"`, any 3xx too): `UPSTREAM_ERROR` "redirects are not followed"
+- MCP server: a timeout or network error on a write says it "may or may not have happened; check with a read tool before retrying"
+- MCP server: an empty reply (e.g. 204) to a write is a success; `create_todo` and `update_todo` then return `{ created: true, note }` / `{ updated: true, id, note }`. An empty reply to a read is still `INVALID_RESPONSE`
+- MCP server: replies over 1 MB are rejected (`Content-Length` and the text read), and todo `title` and user `name` / `username` in replies are capped at 1000 characters
+- MCP server: `create_todo` no longer says "nothing is saved"
+- block-dangerous also sees `rm` and `git` behind a path, quote or backslash (`/bin/rm`, `"rm"`) and inside `bash -c` / `sh -c`; it no longer denies `git push --force-with-lease` (still asks) or `git clean` with `-n`; it asks for `git checkout -- .`, `git restore .`, `git branch -D` and `find ... -delete`
+- format-and-lint only runs Prettier and ESLint on files inside the workspace root (still writes the edit marker)
+- hooks.json: `failClosed: true` on `beforeMCPExecution`
+- code-review checklist: changes to `.cursor/` or `ALLOW_WRITES` are high severity
+- Docs: "four checks, three independent", lock 3 needs the server named `tasks`, what the hooks don't cover, the stop hook runs the project's own scripts (trusted repos only), and SDK validation errors carry JSON-RPC code -32602
+- Tests: new `tests/kit-config.test.ts` for `hooks.json` and the checklist; the body-read tests now fake `response.text()` instead of `response.json()`
 
 ## 0.1.0 (2026-12-04)
 

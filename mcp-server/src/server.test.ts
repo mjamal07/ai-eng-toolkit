@@ -141,6 +141,17 @@ describe("registered tools", () => {
     }
   });
 
+  it("does not tell the agent that created todos are not saved", async () => {
+    const { mcp } = await setup(true);
+
+    const { tools } = await mcp.listTools();
+    const createTodo = tools.find((tool) => tool.name === "create_todo");
+    expect(createTodo?.description).toBeTruthy();
+    expect(createTodo?.description).not.toMatch(/nothing is saved/i);
+    expect(createTodo?.description).not.toMatch(/simulate/i);
+    expect(createTodo?.description).toContain("WRITE");
+  });
+
   it("says list_users returns at most 50 users", async () => {
     const { mcp } = await setup();
 
@@ -229,6 +240,15 @@ describe("reading users", () => {
       expect(api.getUser).not.toHaveBeenCalled();
     },
   );
+
+  it("reports a validation failure with the JSON-RPC code -32602", async () => {
+    const { mcp } = await setup();
+
+    const result = await call(mcp, "get_user", { id: 0 });
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("-32602");
+  });
 
   it("rejects get_user when the id is missing", async () => {
     const { mcp, api } = await setup();
@@ -551,11 +571,11 @@ describe("deleting todos", () => {
 });
 
 /** Connects a real MCP client to a server that uses the real API client over a fake fetch. */
-async function setupWithRealClient(fetchFn: typeof fetch) {
+async function setupWithRealClient(fetchFn: typeof fetch, allowWrites = false) {
   const config: Config = {
     baseUrl: "https://api.example.com",
     timeoutMs: 5000,
-    allowWrites: false,
+    allowWrites,
   };
   const logger = { warn: vi.fn(), error: vi.fn() };
   const client = createApiClient({
@@ -719,5 +739,91 @@ describe("error handling", () => {
     const result = await call(mcp, "no_such_tool");
 
     expect(result.isError).toBe(true);
+  });
+});
+
+describe("replies the real API client turns into errors", () => {
+  it("tells the agent a redirect is not followed", async () => {
+    const mcp = await setupWithRealClient(
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          new Response("", { status: 302, headers: { Location: "/x" } }),
+        ),
+    );
+
+    const result = await call(mcp, "get_user", { id: 1 });
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toMatch(
+      /^UPSTREAM_ERROR:.*redirects are not followed/,
+    );
+  });
+
+  it("tells the agent a write that timed out may or may not have happened", async () => {
+    const mcp = await setupWithRealClient(
+      vi
+        .fn<typeof fetch>()
+        .mockRejectedValue(new DOMException("timed out", "TimeoutError")),
+      true,
+    );
+
+    const result = await call(mcp, "delete_todo", { id: 1, confirm: true });
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toMatch(/^UPSTREAM_TIMEOUT:/);
+    expect(textOf(result)).toContain(
+      "may or may not have happened; check with a read tool before retrying",
+    );
+  });
+
+  it("reports a delete answered with 204 as deleted", async () => {
+    const mcp = await setupWithRealClient(
+      vi
+        .fn<typeof fetch>()
+        .mockImplementation(() =>
+          Promise.resolve(new Response(null, { status: 204 })),
+        ),
+      true,
+    );
+
+    const result = await call(mcp, "delete_todo", { id: 4, confirm: true });
+
+    expect(result.isError).toBeFalsy();
+    expect(JSON.parse(textOf(result))).toEqual({ deleted: true, id: 4 });
+  });
+
+  it("does not report INVALID_RESPONSE for a create answered with 204", async () => {
+    const mcp = await setupWithRealClient(
+      vi
+        .fn<typeof fetch>()
+        .mockImplementation(() =>
+          Promise.resolve(new Response(null, { status: 204 })),
+        ),
+      true,
+    );
+
+    const result = await call(mcp, "create_todo", { userId: 2, title: "x" });
+
+    expect(result.isError).toBeFalsy();
+    expect(JSON.parse(textOf(result))).toMatchObject({ created: true });
+  });
+
+  it("rejects an oversized reply with INVALID_RESPONSE", async () => {
+    const mcp = await setupWithRealClient(
+      vi.fn<typeof fetch>().mockImplementation(() =>
+        Promise.resolve(
+          new Response("[]", {
+            status: 200,
+            headers: { "Content-Length": String(2 * 1024 * 1024) },
+          }),
+        ),
+      ),
+    );
+
+    const result = await call(mcp, "list_users");
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toMatch(/^INVALID_RESPONSE:/);
   });
 });

@@ -48,17 +48,21 @@ export const UpdateTodoInput = z
 export const DeleteTodoInput = z.object(deleteTodoShape);
 
 // ---------- API responses: never trust what comes back ----------
+// Cap every string, so a hostile or broken API can't flood the agent's context
+const MAX_RESPONSE_STRING = 1000;
+const ResponseString = z.string().max(MAX_RESPONSE_STRING);
+
 export const TodoSchema = z.object({
   id: IdSchema,
   userId: IdSchema,
-  title: z.string(),
+  title: ResponseString,
   completed: z.boolean(),
 });
 
 export const UserSchema = z.object({
   id: IdSchema,
-  name: z.string(),
-  username: z.string(),
+  name: ResponseString,
+  username: ResponseString,
   // No email on purpose: data minimisation. Zod strips it if the API sends one.
 });
 
