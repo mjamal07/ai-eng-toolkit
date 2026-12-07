@@ -9,3 +9,4 @@ alwaysApply: false
 - One behaviour per test; name tests as sentences ("returns NOT_FOUND when the run does not exist")
 - Assert on error codes, not on message text
 - Tests must be fast and repeatable: no real timers, no random values, no test that depends on another
+- Exception: tests for .cursor/hooks live in tests/, because the hooks folder is copied into other repos by the installer

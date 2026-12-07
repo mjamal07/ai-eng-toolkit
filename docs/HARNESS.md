@@ -60,3 +60,4 @@ Tested on Cursor 3.32.25.
 - The dangerous-command list can be worked around (e.g. `rm -r` is not blocked). The agent is told not to retry with another command.
 - JSONPlaceholder simulates writes: create, update and delete return realistic responses, but nothing is saved.
 - Hooks never log payloads, because they can contain the user's email and full commands.
+- On unreadable input, block-dangerous denies and confirm-writes asks.
